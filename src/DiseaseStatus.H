@@ -203,8 +203,7 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
                         counter_ptr[i] = static_cast<ParticleReal>(RandomGamma(immune_length_alpha, immune_length_beta, engine)) +
                                          static_cast<ParticleReal>(immune_length_loc);
                         symptomatic_ptr[i] = SymptomStatus::presymptomatic;
-                        // recovery clears symptomatic withdrawal; re-apply shelter-in-place if an order is in
-                        // force, except for medical workers, who are exempt from the order
+                        // recovery clears withdrawal; re-apply shelter-in-place if in force (medical workers exempt)
                         withdrawn_ptr[i] = (shelter_active && !(model_mw && NAICSCodes::isHealthCare(naics_ptr[i])) &&
                                             Random(engine) < shelter_compliance)
                                                    ? 1

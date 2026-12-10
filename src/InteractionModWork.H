@@ -53,22 +53,12 @@ struct BinaryInteractionWork {
 /*! \brief Agents that interact at work; educators whose school is closed (#IntIdx::school_closed) stay home */
 template <typename PTDType>
 struct WorkCandidate {
-    /*! Whether the medical-workers model is active. When active, medical workers are excluded
-     *  from the workplace model (they interact in HospitalModel instead); when off, they are
-     *  ordinary workers. */
+    /*! Whether the medical-workers model is active (medical workers then interact in HospitalModel) */
     bool m_model_medical_workers = false;
 
     AMREX_GPU_HOST_DEVICE
     WorkCandidate (bool a_model_medical_workers = false) : m_model_medical_workers(a_model_medical_workers) {}
 
-    /* Exclude the following categories:
-     * + in hospital
-     * + non-workers or work-from-home
-     * + withdrawn due to symptomatic infections
-     * + medical workers, when the medical-workers model is active (they interact in HospitalModel)
-     * + workers on travel
-     * + educators whose school is closed
-     */
     AMREX_GPU_HOST_DEVICE
     bool operator()(const int idx, const PTDType& ptd) const noexcept {
         return !inHospital(idx, ptd) && ptd.m_idata[IntIdx::work_i][idx] >= 0 && ptd.m_idata[IntIdx::workgroup][idx] > 0 &&

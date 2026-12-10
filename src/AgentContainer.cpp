@@ -137,8 +137,7 @@ AgentContainer::AgentContainer (const amrex::Geometry& a_geom,                  
         m_hospital = std::make_unique<HospitalModel<PCType, PTDType, PType>>(fast, "hospital_model", m_model_medical_workers);
         m_hosp_data.define(a_ba, a_dmap, HospMod::ncomps, 0);
         m_hospital->initHospitalScoreMF(&m_hosp_data);
-        // frontline medical workers in each community: component 0 - total (full-strength)
-        // frontline workers, component 1 - currently-available frontline workers
+        // frontline medical workers in each community: total (0) and available (1)
         m_num_medworkers = std::make_unique<MultiFab>(a_ba, a_dmap, 2, 0);
     }
 
@@ -681,9 +680,7 @@ void AgentContainer::updateStatus (MFPtrVec& a_disease_stats, /*!< Community-wis
 
     m_disease_status.updateAgents(*this, a_disease_stats);
 
-    // tract-level routing: send hospitalized agents to their assigned (nearest) hospital community
-    // instead of their home community (the work_i/work_j analog). Implemented in HospitalData.cpp
-    // (a no-op unless tract-level routing is active) so its device code stays out of this TU.
+    // send hospitalized agents to their hospital (tract-level routing only)
     rerouteHospitalizedToHospital(a_iter);
 
     // move hospitalized agents to their hospital location
@@ -902,18 +899,12 @@ void AgentContainer::infectAgents (MFPtrVec& a_disease_stats /*!< Community-wise
                             setInfected(&(status_ptr[i]), &(symptomatic_ptr[i]), &(counter_ptr[i]), &(latent_period_ptr[i]),
                                         &(infectious_period_ptr[i]), &(incubation_period_ptr[i]), &(hospital_delay_ptr[i]),
                                         &(hospital_random_ptr[i]), engine, lparm);
-                            // A hospitalized agent sits in its hospital cell, not its home cell; with
-                            // tract-level routing that cell can be in a different box, so depositing at
-                            // the home cell would write outside this tile. Deposit the new infection at
-                            // the cell the agent currently occupies (its hospital cell when hospitalized,
-                            // otherwise its home cell), which is always inside this tile's box.
+                            // deposit at the agent's current cell: its hospital cell when hospitalized
                             const bool in_hosp = inHospital(i, ptd);
                             const int dep_i = in_hosp ? ptd.m_idata[IntIdx::hosp_i][i] : home_i_ptr[i];
                             const int dep_j = in_hosp ? ptd.m_idata[IntIdx::hosp_j][i] : home_j_ptr[i];
                             Gpu::Atomic::AddNoRet(&ds_arr(dep_i, dep_j, 0, DiseaseStats::new_cases), 1.0_rt);
-                            // Hospitalized agents are cut off from all other contact, so a new infection
-                            // here is necessarily hospital-acquired (nosocomial) -- a patient admitted for
-                            // one disease acquiring another. Record it at the hospital cell, by disease.
+                            // an infection of a hospitalized agent is hospital-acquired
                             if (in_hosp) {
                                 Gpu::Atomic::AddNoRet(&ds_arr(dep_i, dep_j, 0, DiseaseStats::hospital_acquired), 1.0_rt);
                             }
@@ -1118,12 +1109,8 @@ int AgentContainer::getMaxWorkNAICS () {
     return m_max_work_naics;
 }
 
-/*! Updates the MultiFab that contains the number of total and available frontline medical workers
- *  in each community and sends this the HospitalModel object to compute the patient capacities and
- *  hospital quality scores.
- *
- *  **NOTE** this function must be called when the agents are at work; consequently, the medical
- *  workers are at their work locations. */
+/*! Counts the total and available frontline medical workers in each community and updates the hospital
+ *  capacities. Called when the agents are at work. */
 void AgentContainer::updateHospitalCapacities () {
     BL_PROFILE("AgentContainer::updateHospitalCapacities");
     const int lev = 0;

@@ -52,11 +52,7 @@ struct BinaryInteractionWorkNborhood {
 
 template <typename PTDType>
 struct WorkNborhoodCandidate {
-    /*! Whether the medical-workers model is active. When active, medical workers are excluded from the
-     *  work-neighborhood model (their daytime contacts are resolved by the hospital model instead),
-     *  the same way they are excluded from the workplace. Without this, tract-level routing pools every
-     *  hospital's whole medical workforce into a single work-neighborhood group (all share work cell
-     *  and work_nborhood), which massively over-infects them regardless of the in-hospital channels. */
+    /*! Whether the medical-workers model is active (medical workers then interact in HospitalModel) */
     bool m_model_medical_workers = false;
 
     AMREX_GPU_HOST_DEVICE

@@ -1,9 +1,5 @@
 /*! @file HospitalData.cpp
-    \brief #HospitalData implementation, plus the thin AgentContainer glue that drives it.
-
-    This translation unit holds all of the medical-workers hospital-data device code and STL parsing.
-    It is kept out of AgentContainer.cpp (and the AgentContainer/HospitalModel headers), which is why
-    AgentContainer refers to HospitalData only through a forward declaration and a std::unique_ptr.
+    \brief #HospitalData implementation, and the AgentContainer functions that use it
 */
 
 #include "HospitalData.H"
@@ -36,10 +32,7 @@ struct TractHospInfo {
     int hosp_tract = -1; /*!< census tract this tract's patients are routed to */
 };
 
-/*! Returns "county" only if the data-file header marks "level=county"; otherwise
- *  defaults to "tract". Tract-level placement (real hospital locations + patient
- *  routing) is the default when HHS hospital data is used; county-level
- *  apportionment is opt-in via an explicit "level=county" header. */
+/*! Returns "county" if the data-file header has "level=county", else "tract" */
 std::string readHospitalDataLevel (const std::string& a_fname) {
     Vector<char> fileCharPtr;
     ParallelDescriptor::ReadAndBcastFile(a_fname, fileCharPtr);
@@ -47,9 +40,7 @@ std::string readHospitalDataLevel (const std::string& a_fname) {
     return (s.find("level=county") != std::string::npos) ? std::string("county") : std::string("tract");
 }
 
-/*! Reads a per-county hospital bed-supply data file (built by utilities/build_hospital_data.py):
- *  '#'-comment lines, then a record count, then rows "FIPS beds icu n_hospitals". Returns a map
- *  from integer county FIPS to the staffed bed supply. */
+/*! Reads a per-county hospital data file (rows "FIPS beds icu n_hospitals"): county FIPS to bed supply */
 std::map<int, Real> readHospitalBedData (const std::string& a_fname) {
     Vector<char> fileCharPtr;
     ParallelDescriptor::ReadAndBcastFile(a_fname, fileCharPtr);
@@ -75,8 +66,7 @@ std::map<int, Real> readHospitalBedData (const std::string& a_fname) {
     return beds;
 }
 
-/*! Reads a per-tract hospital data file: rows "FIPS TRACT beds icu n hosp_FIPS hosp_TRACT".
- *  Returns a map from (FIPS, tract) to its bed supply and assigned (nearest) hospital tract. */
+/*! Reads a per-tract hospital data file (rows "FIPS TRACT beds icu n hosp_FIPS hosp_TRACT") */
 std::map<std::pair<int, int>, TractHospInfo> readHospitalTractData (const std::string& a_fname) {
     Vector<char> fileCharPtr;
     ParallelDescriptor::ReadAndBcastFile(a_fname, fileCharPtr);
@@ -130,7 +120,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
             false);
 
     if (!(a_use_hhs_data && (a_fips_mf != nullptr) && (a_demo != nullptr))) {
-        // uniform per-capita bed density: bed_supply = (staffed_beds_per_1000/1000) x population.
+        // uniform per-capita bed density
         const Real beds_per_capita = a_beds_per_1000 / 1000.0_rt;
         for (MFIter mfi(a_hosp_data); mfi.isValid(); ++mfi) {
             const auto& bx = mfi.tilebox();
@@ -141,12 +131,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
             });
         }
 
-        // Hospital workgroups (fallback): each community is its own hospital, so split the medical
-        // workforce that works in each community cell into groups of ~workgroup_size, exactly as the
-        // tract-data path does per hospital. Without this a community's medical staff would carry their
-        // generic per-unit census workgroups (tied to the work-neighborhood, from which medical workers
-        // are now excluded) rather than hospital teams; the in-hospital worker-to-worker path then mixes
-        // them as one oversized group.
+        // hospital workgroups: each community is its own hospital
         int wg_size = 20;
         {
             ParmParse pp_agent("agent");
@@ -220,9 +205,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
     }
 
     if (readHospitalDataLevel(a_hospital_data_file) == "tract") {
-        // Place beds at hospital tracts and route each community's patients to its nearest hospital
-        // tract. Everything is deterministic from the global demographic data and the domain raster
-        // (community number == domain.index(cell)); no inter-rank communication is needed.
+        // beds at hospital tracts; each community's patients go to its nearest hospital tract
         auto tract_data = readHospitalTractData(a_hospital_data_file);
         const int Nunit = a_demo->Nunit;
         const int Ncommunity = a_demo->Ncommunity;
@@ -232,8 +215,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
             tract2unit[{a_demo->FIPS[u], a_demo->Tract[u]}] = u;
         }
 
-        // per-unit bed supply, assigned (nearest) hospital cell = first community cell of the hospital
-        // unit, and the unit of that assigned hospital (for the per-hospital routing index below)
+        // per-unit bed supply, and cell (first community cell) and unit of the assigned hospital
         Gpu::HostVector<Real> unit_beds_h(Nunit, 0.0_rt);
         Gpu::HostVector<int> unit_hi_h(Nunit, 0), unit_hj_h(Nunit, 0), unit_uh_h(Nunit, 0);
         for (int u = 0; u < Nunit; ++u) {
@@ -250,10 +232,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
             unit_hj_h[u] = hiv[1];
         }
 
-        // Global hospital tables: index every tract with a positive bed supply, record its cell and
-        // county, and group the hospitals by county for the patient-transfer decision. Built from the
-        // global demographic data, so every rank holds identical tables. unit_hidx_h[u] is the index
-        // of the hospital a unit's patients are routed to by default (-1 if none).
+        // hospital tables (tracts with beds), grouped by county; unit_hidx_h[u]: hospital of unit u (-1 if none)
         std::vector<int> unit2hosp(Nunit, -1);
         m_nhosp = 0;
         m_hosp_i_h.clear();
@@ -339,9 +318,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
         Gpu::synchronize();
         m_tract_routing = true;
 
-        // Patient transfer (on by default): a just-admitted patient whose nearest hospital is over
-        // capacity is sent to the lowest-load hospital in that hospital's county. Inert until a
-        // hospital exceeds capacity, so it leaves the ample-bed verification runs unchanged.
+        // patient transfer within the county (on by default)
         m_patient_transfer = true;
         {
             ParmParse pp("hospital_model");
@@ -350,12 +327,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
         }
         m_write_transfers = m_patient_transfer && !m_transfer_file.empty();
 
-        // Medical workers staff the nearest hospital: retarget each medical worker's work_i/work_j
-        // to its assigned hospital community so they commute to (and are counted for capacity at)
-        // the real hospital, aligning staff with the beds and routed patients. The worker-flow data
-        // only resolves home/work to census tracts, so the community-within-tract assignment is free
-        // to set. While retargeting, tally each hospital's medical workforce (uhidx[unit] is the
-        // worker's hospital index) so the staff can be split into hospital workgroups below.
+        // medical workers work at the hospital assigned to their work community; tally each hospital's workforce
         Gpu::DeviceVector<int> mw_count_d(m_nhosp, 0);
         int* mwc = mw_count_d.data();
         for (int alev = 0; alev <= a_pc.finestLevel(); ++alev) {
@@ -387,13 +359,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
         }
         Gpu::synchronize();
 
-        // Hospital workgroups: split each hospital's medical workforce into groups of ~workgroup_size,
-        // the same way the workplace model groups co-workers. Without this every worker carries
-        // workgroup 1 (one facility per community), so with tract routing a hospital's entire pooled
-        // staff would mix as a single group; here the staff are divided into workgroups so worker-to-
-        // worker (d2d) transmission is confined to realistic teams (med/surg nursing units are ~30
-        // beds, ~20 frontline staff, comparable to the default workgroup_size). The number of groups
-        // is fixed from the hospital's global workforce; each worker draws a group uniformly.
+        // hospital workgroups of about workgroup_size medical workers each, drawn uniformly
         int wg_size = 20;
         {
             ParmParse pp_agent("agent");
@@ -432,8 +398,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
                 auto workgroup_ptr = soa.GetIntData(IntIdx::workgroup).data();
                 amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int ip, RandomEngine const& engine) noexcept {
                     if (NAICSCodes::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
-                        // work cell is now the hospital cell, so c2u maps it to the hospital unit and
-                        // uhidx to the hospital's own index
+                        // the work cell is the hospital cell
                         IntVect wiv{AMREX_D_DECL(work_i_ptr[ip], work_j_ptr[ip], 0)};
                         const int c = static_cast<int>(dom.index(wiv));
                         if ((c >= 0) && (c < Ncommunity)) {
@@ -463,8 +428,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
             }
         }
     } else {
-        // County-level: apportion each county's beds to its communities by population,
-        // bed_supply(community) = (county beds / county population) x community population.
+        // county-level data: each county's beds apportioned to its communities by population
         auto county_beds = readHospitalBedData(a_hospital_data_file);
         const auto& county_pop = a_demo->CountyPop;
 
@@ -507,9 +471,7 @@ void HospitalData::computeTransferTargets (const MultiFab& a_hosp_data) {
     BL_PROFILE("HospitalData::computeTransferTargets");
     if (m_nhosp == 0) { return; }
 
-    // Gather the current per-hospital load. Each hospital cell lies in exactly one rank's valid box,
-    // so a rank reads the load of the hospitals it owns into a device array (others stay 0) and a
-    // global sum-reduction broadcasts the full vector to every rank.
+    // current load of every hospital, summed over ranks
     Gpu::DeviceVector<Real> load_d(m_nhosp, 0.0_rt);
     Real* load_ptr = load_d.data();
     const int* hci = m_hosp_i_d.data();
@@ -539,8 +501,7 @@ void HospitalData::computeTransferTargets (const MultiFab& a_hosp_data) {
         county_min[s] = best;
     }
 
-    // Per-hospital routing target: the nearest hospital itself if it is within capacity (load <= 1) or
-    // is the only hospital in its county, else the lowest-load hospital in that county.
+    // routing target: the hospital itself if within capacity or alone in its county, else the county's lowest-load one
     std::vector<int> tgt_i(m_nhosp), tgt_j(m_nhosp);
     for (int h = 0; h < m_nhosp; ++h) {
         const int slot = m_hosp_county_slot[h];
@@ -563,8 +524,7 @@ void HospitalData::computeTransferTargets (const MultiFab& a_hosp_data) {
 void HospitalData::rerouteHospitalized (AgentContainer& a_pc, const MultiFab& a_hosp_data, int a_iter) {
     BL_PROFILE("HospitalData::rerouteHospitalized");
 
-    // When patient transfer is active, refresh the per-hospital routing targets from the current
-    // (one-day-lagged) load before routing the day's new admissions.
+    // routing targets from the previous day's load
     const bool transfer = m_patient_transfer && (m_nhosp > 0);
     if (transfer) { computeTransferTargets(a_hosp_data); }
     const int* tgt_i = transfer ? m_transfer_i_d.data() : nullptr;
@@ -588,26 +548,16 @@ void HospitalData::rerouteHospitalized (AgentContainer& a_pc, const MultiFab& a_
             auto hosp_j_ptr = soa.GetIntData(IntIdx::hosp_j).data();
             auto assign = m_assignment.const_array(mfi);
             amrex::ParallelFor(np, [=] AMREX_GPU_DEVICE (int ip) noexcept {
-                // Route only agents just admitted: assignHospital() sets hosp == home on
-                // admission, and the daily step runs this while agents are at home, so the
-                // home-indexed assignment lookup is in the current tile. An already-routed
-                // agent (hosp != home) has been moved to its hospital cell, whose tile no
-                // longer contains its home cell; re-reading the assignment for it would be
-                // an out-of-bounds access. Its hospital cell is fixed by its home, so it is
-                // simply left in place.
+                // route only agents just admitted (hosp == home); routed agents stay at their hospital
                 if (inHospital(ip, ptd) && hosp_i_ptr[ip] == home_i_ptr[ip] && hosp_j_ptr[ip] == home_j_ptr[ip]) {
-                    // hospital index of this community's nearest hospital (component 2); with
-                    // transfer on, an over-capacity nearest hospital sends the patient to the
-                    // lowest-load hospital in its county (precomputed routing target). Falls back
-                    // to the static nearest-hospital cell when transfer is off or no hospital is
-                    // assigned (h0 < 0).
+                    // nearest hospital h0, or its routing target with patient transfer
                     const int h0 = assign(home_i_ptr[ip], home_j_ptr[ip], 0, 2);
                     if (transfer && (h0 >= 0)) {
                         const int near_i = assign(home_i_ptr[ip], home_j_ptr[ip], 0, 0);
                         const int near_j = assign(home_i_ptr[ip], home_j_ptr[ip], 0, 1);
                         hosp_i_ptr[ip] = tgt_i[h0];
                         hosp_j_ptr[ip] = tgt_j[h0];
-                        // count the patient if the target differs from the nearest hospital (transferred)
+                        // count the transferred patient
                         if (tcount && ((tgt_i[h0] != near_i) || (tgt_j[h0] != near_j))) { Gpu::Atomic::AddNoRet(&tcount[h0], 1); }
                     } else {
                         hosp_i_ptr[ip] = assign(home_i_ptr[ip], home_j_ptr[ip], 0, 0);
@@ -622,8 +572,7 @@ void HospitalData::rerouteHospitalized (AgentContainer& a_pc, const MultiFab& a_
 
 void HospitalData::writeTransferLog (int a_iter) {
     BL_PROFILE("HospitalData::writeTransferLog");
-    // Gather the per-source-hospital transfer counts (each source counted on the ranks holding its
-    // patients) onto the I/O rank, then append one line per source hospital that sent patients away.
+    // transfer counts of each source hospital, summed on the I/O rank
     std::vector<int> count_h(m_nhosp, 0);
     Gpu::copy(Gpu::deviceToHost, m_transfer_count_d.begin(), m_transfer_count_d.end(), count_h.begin());
     ParallelDescriptor::ReduceIntSum(count_h.data(), m_nhosp, ParallelDescriptor::IOProcessorNumber());
@@ -641,12 +590,7 @@ void HospitalData::writeTransferLog (int a_iter) {
     if (day_total > 0) { amrex::Print() << "Day " << a_iter << ": " << day_total << " patients transferred\n"; }
 }
 
-// ---------------------------------------------------------------------------------------------
-// AgentContainer glue. Defined here (not in AgentContainer.cpp) so that the HospitalData type --
-// and all of its device code -- stays out of the AgentContainer translation unit. The out-of-line
-// destructor is required for the std::unique_ptr<HospitalData> member to use an incomplete type in
-// the header.
-// ---------------------------------------------------------------------------------------------
+// AgentContainer functions that use HospitalData
 
 AgentContainer::~AgentContainer() = default;
 
@@ -667,13 +611,8 @@ bool AgentContainer::hospitalRouting () const {
     return m_hosp_obj && m_hosp_obj->tractRouting();
 }
 
-/*! Per-day counts of medical workers and of all other agents for disease a_d (rank-summed), for
- *  calibrating the in-hospital transmission parameters against the observed HCW infection risk.
- *  Returns {mw_total, mw_susceptible, mw_newly_infected, ow_total, ow_susceptible, ow_newly_infected,
- *  mw_dead, ow_dead}; the dead counts are cumulative. A medical worker is an agent in health care (NAICSCodes::isHealthCare).
- *  The "ow" group is every other agent: every agent has a work location (work_i >= 0), since agents
- *  without a job keep their home community. Kept in this translation unit with the rest of the
- *  medical-worker device code. */
+/*! Counts of medical workers (mw) and all other agents (ow) for disease a_d: {mw_total, mw_susceptible,
+ *  mw_newly_infected, ow_total, ow_susceptible, ow_newly_infected, mw_dead, ow_dead (cumulative)} */
 std::array<Long, 8> AgentContainer::getMedicalWorkerCounts (const int a_d) {
     BL_PROFILE("AgentContainer::getMedicalWorkerCounts");
     ReduceOps<ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum> reduce_ops;

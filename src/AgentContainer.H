@@ -47,8 +47,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
                    const int& a_num_diseases, const std::vector<std::string>& a_disease_names, const bool fast,
                    const short a_ic_type);
 
-    /*! \brief Destructor (defined in HospitalData.cpp where the unique_ptr<HospitalData> member's
-     *  incomplete type is complete). */
+    /*! \brief Destructor (defined in HospitalData.cpp) */
     ~AgentContainer();
 
     void morningCommute(amrex::MultiFab&);
@@ -93,18 +92,13 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     std::array<amrex::Long, AgeGroups::total> getNewStatusByAge(const int a_d, const int output_status);
 
-    /*! \brief Per-day medical-worker vs other-worker infection and mortality counts for disease a_d,
-     *  for calibrating in-hospital transmission and tracking the medical-worker death toll. Returns
-     *  eight rank-summed totals: {medical-worker total, susceptible, newly infected, other-worker
-     *  total, susceptible, newly infected, medical-worker deaths (cumulative), other-worker deaths
-     *  (cumulative)}. The death counts are appended so the first six are unchanged. Defined in
-     *  HospitalData.cpp. */
+    /*! \brief Counts of medical workers and of other agents for disease a_d: total, susceptible, newly
+     *  infected (each for both groups), then cumulative deaths of both groups. Defined in HospitalData.cpp. */
     std::array<amrex::Long, 8> getMedicalWorkerCounts(const int a_d);
 
     int getMaxGroup(const int group_idx);
 
-    /*! \brief maximum NAICS index of the agents that can interact at work; with the medical-workers
-     *  model, medical workers interact at hospitals instead and are left out */
+    /*! \brief maximum NAICS index of the agents that interact at work */
     int getMaxWorkNAICS();
 
     void moveAgentsToWork();
@@ -149,19 +143,14 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
     /*! \brief shelter-in-place compliance fraction */
     inline amrex::Real shelterCompliance () const { return m_shelter_compliance; }
 
-    /*! \brief initialize the medical-workers model (per-community staffed-bed supply);
-     *  call once before the time loop, when agents are at their home communities. For census
-     *  initialization with hospital_model.use_HHS_data, pass the per-community FIPS codes
-     *  and the county populations so the bed supply is set from real per-county hospital data. */
+    /*! \brief initialize the medical-workers model (bed supply of each community); call once before the
+     *  time loop. a_fips_mf and a_demo are needed for hospital_model.use_HHS_data (census). */
     void initHospitalCapacityModel(const amrex::iMultiFab* a_fips_mf = nullptr, const DemographicData* a_demo = nullptr);
 
-    /*! \brief reroute hospitalized agents to their assigned hospital community when tract-level
-     *  routing is active; no-op otherwise. a_iter (the day) labels the optional transfer log.
-     *  Defined in HospitalData.cpp. */
+    /*! \brief send hospitalized agents to their hospital, with hospital routing (defined in HospitalData.cpp) */
     void rerouteHospitalizedToHospital(int a_iter);
 
-    /*! \brief whether hospitalized agents are routed to hospitals outside their home community
-     *  (tract-level hospital data). Defined in HospitalData.cpp. */
+    /*! \brief whether hospitalized agents are routed to hospitals (defined in HospitalData.cpp) */
     bool hospitalRouting() const;
 
     /*! \brief update the hospital capacities in each community */
@@ -212,22 +201,16 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
     Array<int, IntIdx::nattribs> max_attribute_values;
     int m_max_work_naics = -1;
 
-    /*! Whether the medical-workers / hospital-capacity model is active (default off).
-     *  When off, the simulation reproduces development: medical workers interact at work
-     *  like other workers, no hospital capacity/transmission, baseline hospital mortality. */
+    /*! Whether the medical-workers model is active */
     bool m_model_medical_workers = false;
 
-    /*! Proportion of workers who are medical workers, for census initialization (UrbanPop workers
-     *  carry their NAICS code). Default ~0.13 (NAICS 62, health care and social assistance,
-     *  ~14% of US employment). Only used when the medical-workers model is active. */
+    /*! Proportion of workers who are medical workers (census initialization) */
     amrex::Real m_med_workers_prop = 0.13_rt;
 
     /*! Number of medical workers by community - total and active */
     MFPtr m_num_medworkers;
 
-    /*! Bed-supply and patient-routing data for the medical-workers model (HHS hospital placement).
-     *  Held behind a pointer/forward declaration so its implementation -- and its CUDA device code --
-     *  is not compiled into the AgentContainer translation unit. Null when the model is off. */
+    /*! Bed supply and patient routing of the medical-workers model (null when the model is off) */
     std::unique_ptr<HospitalData> m_hosp_obj;
 
     /*! \brief queries if a given interaction type (model) is available */

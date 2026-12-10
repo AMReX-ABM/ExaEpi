@@ -18,16 +18,10 @@
 
 using namespace amrex;
 
-/*! How the treatment-quality multiplier accumulates over a hospital stay:
- *  - minimum:    treat_q = minimum of the daily scores (the worst day of the stay)
- *  - cumulative: treat_q = product of the daily scores (compounds each day) */
+/*! How treatment quality accumulates over a hospital stay: minimum or product of the daily scores */
 AMREX_ENUM(TreatmentScoreType, minimum, cumulative);
 
-/*! Shape of the score degradation g(x) in [0,1] above capacity, x = load - 1, with
- *  g(halfscore_load) = 1/2 for every shape:
- *  - logistic:   g = (e^{kx} - 1) / ((e^{k x_half} - 1) + (e^{kx} - 1)), k = score_steepness
- *  - linear:     g = min(1, x / (2 x_half))
- *  - saturating: g = 1 - 2^{-x / x_half} */
+/*! Shape of the score degradation above capacity (hospital_model.score_shape) */
 AMREX_ENUM(TreatmentScoreShape, logistic, linear, saturating);
 
 struct HospMod {
@@ -70,10 +64,7 @@ struct HospAgentCandidate {
 };
 
 #ifndef FAST_INTERACTIONS
-/*! \brief One-on-one interaction between an infectious agent and a susceptible agent.
- *
- * This function defines the one-on-one interaction between an infectious agent and a
- * susceptible agent in a hospital. */
+/*! \brief One-on-one interaction between an infectious and a susceptible agent in a hospital */
 template <typename PTDType>
 struct BinaryInteractionHospAgents {
     AMREX_GPU_HOST_DEVICE
@@ -173,9 +164,7 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
         m_data->setVal(0.0, 1, m_data->nComp() - 1);
     }
 
-    /*! \brief staffed beds per 1000 population at full workforce strength (per-capita fallback).
-     *  The per-community bed supply is written directly into the hospital-data MultiFab by
-     *  AgentContainer::initHospitalCapacityModel, keeping that device code out of this template. */
+    /*! \brief staffed beds per 1000 population at full workforce strength */
     Real bedsPerThousand () const { return m_beds_per_1000; }
 
     /*! \brief whether to set the bed supply from real HHS county data */
@@ -194,30 +183,22 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
     /*! MultiFab with hospital data - see HospMod for components */
     MultiFab* m_data = nullptr;
 
-    /*! Whether the medical-workers / hospital-capacity model is active. When false,
-     *  treatment uses the load-independent baseline mortality (reproduces development). */
+    /*! Whether the medical-workers model is active */
     bool m_model_medical_workers = false;
 
-    /*! Staffed hospital beds per 1000 population at full workforce strength.
-     *  Sets the per-community bed supply: bed_supply = (m_beds_per_1000/1000) x population.
-     *  Ignored when m_use_hhs_data is true. */
+    /*! Staffed hospital beds per 1000 population at full workforce strength (without HHS data) */
     Real m_beds_per_1000 = 2.4_rt;
 
-    /*! Exponent of the workforce scaling of capacity:
-     *  capacity = bed_supply x (available / baseline)^m_capacity_exponent.
-     *  1 = proportional; < 1 = capacity falls more slowly than staff; > 1 = faster;
-     *  0 = capacity fixed at the bed supply. */
+    /*! Exponent of the workforce scaling of capacity: bed_supply x (available / baseline)^exponent */
     Real m_capacity_exponent = 1.0_rt;
 
-    /*! Whether to set the per-community bed supply from real HHS county data
-     *  (built by utilities/build_hospital_data.py) instead of the per-capita formula. */
+    /*! Whether to set the per-community bed supply from HHS data */
     bool m_use_hhs_data = false;
 
     /*! Path to the per-county hospital bed-supply data file (census initialization only). */
     std::string m_hospital_data_file;
 
-    /*! Whether the fixed per-community baseline (bed supply, full-strength workforce)
-     *  has been recorded; set on the first call to updateCapacities. */
+    /*! Whether the full-strength workforce has been recorded (first call to updateCapacities) */
     bool m_capacities_initialized = false;
 
     /*! Minimum hospital score even at very high loading */
@@ -232,10 +213,7 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
     /*! Steepness k of the logistic shape; k = 1 is the original score */
     Real m_sc_steepness = 1.0_rt;
 
-    /*! Mortality multiplier at full treatment-quality degradation (the overload ceiling).
-     *  The per-patient death probability is the baseline scaled by a factor in
-     *  [1, m_mort_mult_max] and capped at 1, so the overload multiplier is bounded equally
-     *  across baseline-risk groups (it does not push low-risk patients toward certain death). */
+    /*! Mortality multiplier at full treatment-quality degradation */
     Real m_mort_mult_max = 3.0_rt;
 
     /*! How treatment quality accumulates over a hospital stay (minimum or cumulative) */
@@ -336,13 +314,7 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
             Gpu::DeviceVector<int> died_today(np, 0);
             auto died_today_ptr = died_today.data();
 
-            // Per-disease ward/ICU/ventilator boundary offset, and each agent's hospital
-            // level (0=none, 1=ward, 2=ICU, 3=ventilator) taken as the most intensive
-            // level across its diseases. level_before is captured before the per-disease
-            // treatment update below so the nested ward/ICU/ventilator counts can be
-            // decremented exactly when the agent drops below a level. With two diseases a
-            // patient hospitalized for both leaves a level only when neither disease keeps
-            // it there; the old per-disease exit flags removed it as soon as one did.
+            // hospital level of each agent (0 none, 1 ward, 2 ICU, 3 ventilator): the highest over its diseases
             GpuArray<ParticleReal, ExaEpi::max_num_diseases> hosp_offset;
             for (int d = 0; d < n_disease; d++) {
                 hosp_offset[d] = static_cast<ParticleReal>(a_agents.getDiseaseParameters_h(d)->m_t_hosp_offset);
@@ -366,10 +338,7 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
             });
             Gpu::synchronize();
 
-            // Capture each agent's current (in-tile) cell. With tract-level routing a
-            // hospitalized agent sits in its hospital cell, not its home cell; the
-            // disease-statistics deposit below must write to a cell inside this tile, so we
-            // record the agent's cell here before any discharge/death moves it home.
+            // cell of each agent before discharge or death moves it home (hospital cell with tract routing)
             Gpu::DeviceVector<int> stay_i(np), stay_j(np);
             auto stay_i_ptr = stay_i.data();
             auto stay_j_ptr = stay_j.data();
@@ -419,11 +388,9 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
                     }
 
                     AMREX_ALWAYS_ASSERT(status_ptrs[d][i] == Status::infected);
-                    // decrement days in hospital (the agent's level after this update is
-                    // recomputed below from the timers to drive the nested-count removals)
+                    // decrement days in hospital
                     timer_ptrs[d][i] -= 1.0_prt;
-                    // accumulate treatment quality (medical-workers model); when the model is
-                    // off, treatment quality stays 1 and mortality is the load-independent baseline
+                    // accumulate treatment quality (medical-workers model only)
                     if (model_mw) {
                         PType& p = pstruct[i];
                         auto iv = getParticleCell(p, plo, dxi, domain);
@@ -450,16 +417,10 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
                     }
 
                     if (status_d > 0) {
-                        // Check if hospitalized patient recovers or dies. The baseline severity is
-                        // indexed by status_d (development #146 multi-disease fix). With the
-                        // medical-workers model active, capacity-limited treatment quality lowers
-                        // survival; without it, mortality is exactly the baseline (reproduces development).
+                        // Check if hospitalized patient recovers or dies
                         amrex::Real p_death = disease_parm_d->m_hospToDeath[status_d - 1][age_group_ptr[i]];
                         if (model_mw) {
-                            // Capacity-limited care scales the baseline death probability by a
-                            // load-driven multiplier in [1, mort_mult_max] and caps it at 1, so the
-                            // overload penalty is bounded equally across baseline-risk groups. The
-                            // accumulated treat_q in [sc_floor, 1] gives the degradation fraction.
+                            // baseline death probability times a multiplier in [1, mort_mult_max], capped at 1
                             const amrex::Real degr = (1.0_rt - treat_q_ptrs[d][i]) / (1.0_rt - sc_floor);
                             p_death = amrex::min(1.0_rt, p_death * (1.0_rt + (mort_mult_max - 1.0_rt) * degr));
                         }
@@ -496,12 +457,7 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
             ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int i, RandomEngine const& engine) noexcept {
                 if (!inHospital(i, ptd)) { return; }
 
-                // Recompute the agent's hospital level after this step's treatment update.
-                // A dead agent leaves the hospital entirely (level 0); otherwise the level
-                // is the most intensive across its diseases (recovery sets a disease's
-                // timer to 0). Each nested count is decremented exactly when the agent
-                // drops below that level -- so with two diseases the ward/ICU/ventilator
-                // counts are released only when no disease keeps the agent at that level.
+                // hospital level after the treatment update; a count is released when the agent drops below its level
                 int level_after = 0;
                 if (is_alive_ptr[i] != 0) {
                     for (int d = 0; d < n_disease; d++) {
@@ -523,14 +479,12 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
                     hosp_i_ptr[i] = -1;
                     hosp_j_ptr[i] = -1;
                     withdrawn_ptr[i] = 0;
-                    // move the deceased back to its home community so mortality is attributed
-                    // by residence (matching the no-routing baseline), not the hospital tract
+                    // move the deceased back to its home community
                     PType& p = pstruct[i];
                     p.pos(0) = static_cast<ParticleReal>((home_i_ptr[i] + 0.5_rt) * dx[0]);
                     p.pos(1) = static_cast<ParticleReal>((home_j_ptr[i] + 0.5_rt) * dx[1]);
                 } else if (level_after == 0) {
-                    // no disease keeps the agent hospitalized -> discharge; re-apply shelter-in-place
-                    // if an order is in force, except for medical workers, who are exempt from the order
+                    // discharge; re-apply shelter-in-place if in force (medical workers exempt)
                     hosp_i_ptr[i] = -1;
                     hosp_j_ptr[i] = -1;
                     withdrawn_ptr[i] = (shelter_active && !(model_mw && NAICSCodes::isHealthCare(naics_ptr[i])) &&
@@ -722,13 +676,8 @@ void HospitalModel<PCType, PTDType, PType>::fastInteractHospital (PCType& a_agen
     }
 }
 
-/*! Given a MultiFab with the current frontline medical-worker counts in each community, updates
- *  the hospital capacities. The input MultiFab has two components: (0) current total frontline
- *  medical workers (the full-strength workforce, recorded once on the first call), and (1) the
- *  currently-available frontline medical workers. The staffed-bed supply (fixed per community)
- *  must already have been set by AgentContainer::initHospitalCapacityModel. On every call the capacity is the bed supply
- *  scaled by workforce availability: capacity = bed_supply x (available / baseline)^capacity_exponent.
- *  Communities with no baseline workforce carry no capacity limit. */
+/*! Updates the hospital capacities from the frontline medical-worker counts in each community
+ *  (component 0: total, 1: available): capacity = bed_supply x (available / total)^capacity_exponent */
 template <typename PCType, typename PTDType, typename PType>
 void HospitalModel<PCType, PTDType, PType>::updateCapacities (const MFPtr& a_num_medworkers /*!< frontline worker counts */) {
     BL_PROFILE("HospitalModel::updateCapacities");
@@ -742,7 +691,7 @@ void HospitalModel<PCType, PTDType, PType>::updateCapacities (const MFPtr& a_num
         auto data_arr = m_data->array(mfi);
 
         ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
-            // record the full-strength frontline workforce once (bed supply is set by AgentContainer::initHospitalCapacityModel)
+            // record the full-strength frontline workforce once
             if (first_call) { data_arr(i, j, k, HospMod::n_baseline_mw) = n_mw_arr(i, j, k, 0); }
             data_arr(i, j, k, HospMod::n_avail_mw) = n_mw_arr(i, j, k, 1);
 
@@ -765,11 +714,7 @@ void HospitalModel<PCType, PTDType, PType>::updateCapacities (const MFPtr& a_num
     m_capacities_initialized = true;
 }
 
-/*! Computes the hospital scores (treatment quality) for each community based on the number of
- *  patients in that community that are in the hospital and the capacity of the hospital based
- *  on the available number of medical workers. The "load" is the ratio of the number of patients
- *  and the capacity. For load < 1, the hospital score is 1.0. For loads > 1, the hospital score
- *  deteriorates. */
+/*! Computes the hospital scores (treatment quality) in each community from the load (patients / capacity) */
 template <typename PCType, typename PTDType, typename PType>
 void HospitalModel<PCType, PTDType, PType>::computeHospitalScores (const PCType& a_agents, /*!< Agent container */
                                                                    const int a_iter /*!< Day/iteration */) {
@@ -832,8 +777,7 @@ void HospitalModel<PCType, PTDType, PType>::computeHospitalScores (const PCType&
             } else {
                 auto x = data_arr(i, j, k, HospMod::load) - 1.0_rt;
                 if (score_shape == TreatmentScoreShape::logistic) {
-                    // Continuous at load = 1: (e^{kx} - 1) vanishes there, so the score meets the
-                    // load<=1 branch at 1; the half-score load and the floor are preserved.
+                    // continuous at load = 1
                     auto excess = std::exp(sc_steepness * x) - 1.0_rt;
                     auto half_excess = std::exp(sc_steepness * sc_half_load) - 1.0_rt;
                     data_arr(i, j, k, HospMod::score) = 1.0_rt - (1.0_rt - sc_floor) * excess / (half_excess + excess);
