@@ -103,6 +103,10 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     int getMaxGroup(const int group_idx);
 
+    /*! \brief maximum NAICS index of the agents that can interact at work; with the medical-workers
+     *  model, medical workers interact at hospitals instead and are left out */
+    int getMaxWorkNAICS();
+
     void moveAgentsToWork();
 
     void moveAgentsToHome();
@@ -206,6 +210,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
     DiseaseStatus<PCType, PTileType, PTDType, PType> m_disease_status;
 
     Array<int, IntIdx::nattribs> max_attribute_values;
+    int m_max_work_naics = -1;
 
     /*! Whether the medical-workers / hospital-capacity model is active (default off).
      *  When off, the simulation reproduces development: medical workers interact at work

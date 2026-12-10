@@ -1099,6 +1099,24 @@ int AgentContainer::getMaxGroup (const int group_idx) {
     return max_attribute_values[group_idx];
 }
 
+int AgentContainer::getMaxWorkNAICS () {
+    BL_PROFILE("getMaxWorkNAICS");
+    if (m_max_work_naics == -1) {
+        const bool model_mw = m_model_medical_workers;
+        ReduceOps<ReduceOpMax> reduce_ops;
+        auto r = ParticleReduce<ReduceData<int>>(
+                *this,
+                [=] AMREX_GPU_DEVICE (const AgentContainer::ParticleTileType::ConstParticleTileDataType& ptd,
+                                     const int i) noexcept -> GpuTuple<int> {
+                    const int naics = ptd.m_idata[IntIdx::naics][i];
+                    return {(model_mw && NAICSCodes::isHealthCare(naics)) ? -1 : naics};
+                },
+                reduce_ops);
+        m_max_work_naics = amrex::get<0>(r);
+    }
+    return m_max_work_naics;
+}
+
 /*! Updates the MultiFab that contains the number of total and available frontline medical workers
  *  in each community and sends this the HospitalModel object to compute the patient capacities and
  *  hospital quality scores.

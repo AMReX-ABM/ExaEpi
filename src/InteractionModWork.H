@@ -144,7 +144,7 @@ void InteractionModWork<PCType, PTDType, PType>::fastInteractWork (PCType& agent
 
             int max_communities = getCommunityIndex.max();
             int max_workgroup = agents.getMaxGroup(IntIdx::workgroup) + 1;
-            int max_naics = agents.getMaxGroup(IntIdx::naics) + 1;
+            int max_naics = agents.getMaxWorkNAICS() + 1;
 
             infected_workgroup_d[OMP_THREAD_NUM].resize(max_communities * max_workgroup * max_naics);
             auto infected_workgroup_d_ptr = infected_workgroup_d[OMP_THREAD_NUM].data();
