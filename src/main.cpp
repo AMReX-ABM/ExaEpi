@@ -293,7 +293,7 @@ void runAgent () {
             }
 
             pc.printStudentTeacherCounts();
-            pc.printMedicalWorkerCounts();
+            if (pc.modelMedicalWorkers()) { pc.printMedicalWorkerCounts(); }
             pc.printAgeGroupCounts();
 
             // record the per-community staffed-bed supply while agents are at home (no-op if model off)
