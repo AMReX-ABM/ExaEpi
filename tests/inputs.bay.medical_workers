@@ -1,0 +1,25 @@
+##
+agent.ic_type = "census"
+agent.census_filename = "data/CensusData/BayArea.dat"
+agent.workerflow_filename = "data/CensusData/BayArea-wf.bin"
+
+agent.nsteps = 20
+agent.plot_int = 10
+
+agent.aggregated_diag_int = 1
+agent.aggregated_diag_prefix = "cases"
+
+disease.initial_case_type = "file"
+disease.case_filename = "data/CaseData/July4.cases"
+
+disease.p_trans = 0.20
+disease.p_asymp = 0.40
+
+agent.model_medical_workers = true
+hospital_model.use_HHS_data = true
+hospital_model.hospital_data_file = "data/HospitalData/BayArea_hospitals_tract_2020.dat"
+hospital_model.write_pltfiles = true
+disease.xmit_hosp_d2d = 0.0002
+disease.xmit_hosp_p2d = 0.0002
+disease.xmit_hosp_d2p = 0.0001
+disease.xmit_hosp_p2p = 0.0003

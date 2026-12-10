@@ -118,7 +118,8 @@ The following are inputs for the overall simulation:
     in-hospital transmission, and hospitalized agents recover or die with the load-independent
     baseline mortality (a run identical to one without the model, for both census and UrbanPop
     initialization). When ``true``, medical workers are excluded from the workplace model, set the
-    hospital capacity, and are subject to in-hospital transmission.
+    hospital capacity, and are subject to in-hospital transmission. ``examples/inputs_medical_workers.bay``
+    runs the Bay Area with the model and tract-level hospital data.
 * ``agent.med_workers_proportion`` (`float`, default ``0.13``)
     Proportion of the worker population who are medical workers (valid for census initialization
     only). Only used when ``agent.model_medical_workers = true``. The default ~0.13 corresponds to

@@ -1,0 +1,27 @@
+agent.ic_type = "census"
+agent.census_filename = "../../data/CensusData/BayArea.dat"
+agent.workerflow_filename = "../../data/CensusData/BayArea-wf.bin"
+
+disease.initial_case_type = "random"
+disease.num_initial_cases = 20
+
+agent.nsteps = 120
+agent.plot_int = -1
+agent.random_travel_int = -1
+
+agent.aggregated_diag_int = -1
+
+disease.p_trans = 0.20
+disease.p_asymp = 0.30
+
+agent.model_medical_workers = true
+agent.med_workers_proportion = 0.13
+hospital_model.use_HHS_data = true
+hospital_model.hospital_data_file = "../../data/HospitalData/BayArea_hospitals_tract_2020.dat"
+hospital_model.score_minimum = 0.0
+hospital_model.halfscore_load = 1.5
+hospital_model.mortality_multiplier_max = 3.0
+disease.xmit_hosp_d2d = 0.0002
+disease.xmit_hosp_p2d = 0.0002
+disease.xmit_hosp_d2p = 0.0001
+disease.xmit_hosp_p2p = 0.0003

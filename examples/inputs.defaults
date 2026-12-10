@@ -58,6 +58,10 @@ agent.symptomatic_withdraw_compliance_day_2 = 0.9 0.8 0.7 0.7 0.7 0.7
 agent.student_teacher_ratio = 0 15 15 15 15 15
 # The maximum grid size used for MPI domain decomposition. Adjusting this can change the computation time and load balance.
 agent.max_box_size = 16
+# Whether to model medical workers and capacity-limited hospital care (see the hospital_model inputs below).
+agent.model_medical_workers = false
+# The proportion of workers who are medical workers. This is only used for the census data.
+agent.med_workers_proportion = 0.13
 
 # A list of file names, one per disease, each one of which will be the output for the counts of the statuses for that disease.
 # defalut for one disease
@@ -149,6 +153,9 @@ disease.xmit_school_a2c = 0 0.0315 0.0315 0.0375 0.0435 0.15
 disease.xmit_school_c2a = 0 0.0315 0.0315 0.0375 0.0435 0.15
 # Transmission probability within workgroups
 disease.xmit_wwork = 0.0575
+# Transmission probabilities in hospitals, used only with agent.model_medical_workers: disease.xmit_hosp_d2d (worker to
+# worker), disease.xmit_hosp_p2d (patient to worker), disease.xmit_hosp_d2p (worker to patient) and disease.xmit_hosp_p2p
+# (patient to patient). Their defaults are 0.1, 0.1, 0.1 and 0.3 times disease.xmit_work.
 
 # Probability of hospitalization when disease symptoms first appear, for age groups 0-4, 5-17, 18-29, 30-49, 50-64, 64+
 disease.CHR = 0.0104 0.0104 0.070 0.28 0.28 1.0
@@ -162,3 +169,27 @@ disease.hospCVF = 0 0 0 0 0 0
 disease.icuCVF = 0 0 0 0 0 0.26
 # Probability of death when on a ventilator, for age groups 0-4, 5-17, 18-29, 30-49, 50-64, 64+
 disease.ventCVF = 0.20 0.20 0.20 0.45 0.45 1.0
+
+# Hospital model, used only with agent.model_medical_workers = true.
+# Staffed hospital beds per 1000 population at full workforce strength.
+hospital_model.staffed_beds_per_1000 = 2.4
+# Exponent of the workforce scaling of the hospital capacity.
+hospital_model.capacity_exponent = 1.0
+# Whether to set the bed supply from HHS hospital data (hospital_model.hospital_data_file). This is only used for the census data.
+hospital_model.use_HHS_data = false
+# The minimum hospital score of a highly overloaded hospital.
+hospital_model.score_minimum = 0.1
+# The excess load at which the hospital score falls halfway to the minimum.
+hospital_model.halfscore_load = 5.0
+# The shape of the score degradation above capacity: logistic, linear or saturating.
+hospital_model.score_shape = logistic
+# The steepness of the logistic score shape.
+hospital_model.score_steepness = 1.0
+# The mortality multiplier under the worst treatment quality.
+hospital_model.mortality_multiplier_max = 3.0
+# How the treatment quality of a patient accumulates the daily hospital scores: minimum or cumulative.
+hospital_model.treatment_score_type = minimum
+# With tract-level hospital data, whether to admit new patients of an overloaded hospital to the lowest-load hospital in the county.
+hospital_model.patient_transfer = true
+# Whether to write the hospital scores and capacities to plt files.
+hospital_model.write_pltfiles = false
