@@ -83,6 +83,7 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
     int n_disease = a_agents.numDiseases();
     const bool shelter_active = a_agents.shelterActive();
     const amrex::Real shelter_compliance = a_agents.shelterCompliance();
+    const bool model_mw = a_agents.modelMedicalWorkers();
 
     for (int lev = 0; lev <= a_agents.finestLevel(); ++lev) {
         auto& plev = a_agents.GetParticles(lev);
@@ -204,10 +205,10 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
                         symptomatic_ptr[i] = SymptomStatus::presymptomatic;
                         // recovery clears symptomatic withdrawal; re-apply shelter-in-place if an order is in
                         // force, except for medical workers, who are exempt from the order
-                        withdrawn_ptr[i] =
-                                (shelter_active && !NAICSCodes::isHealthCare(naics_ptr[i]) && Random(engine) < shelter_compliance)
-                                        ? 1
-                                        : 0;
+                        withdrawn_ptr[i] = (shelter_active && !(model_mw && NAICSCodes::isHealthCare(naics_ptr[i])) &&
+                                            Random(engine) < shelter_compliance)
+                                                   ? 1
+                                                   : 0;
                     }
                 });
 

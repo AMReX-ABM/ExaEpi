@@ -532,10 +532,10 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
                     // if an order is in force, except for medical workers, who are exempt from the order
                     hosp_i_ptr[i] = -1;
                     hosp_j_ptr[i] = -1;
-                    withdrawn_ptr[i] =
-                            (shelter_active && !NAICSCodes::isHealthCare(naics_ptr[i]) && Random(engine) < shelter_compliance)
-                                    ? 1
-                                    : 0;
+                    withdrawn_ptr[i] = (shelter_active && !(model_mw && NAICSCodes::isHealthCare(naics_ptr[i])) &&
+                                        Random(engine) < shelter_compliance)
+                                               ? 1
+                                               : 0;
                     PType& p = pstruct[i];
                     p.pos(0) = static_cast<ParticleReal>((home_i_ptr[i] + 0.5_rt) * dx[0]);
                     p.pos(1) = static_cast<ParticleReal>((home_j_ptr[i] + 0.5_rt) * dx[1]);

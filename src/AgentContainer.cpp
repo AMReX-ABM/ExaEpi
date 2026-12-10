@@ -749,9 +749,10 @@ void AgentContainer::shelterStart () {
             auto naics_ptr = soa.GetIntData(IntIdx::naics).data();
 
             auto shelter_compliance = m_shelter_compliance;
+            const bool model_mw = m_model_medical_workers;
             amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int i, amrex::RandomEngine const& engine) noexcept {
                 // medical workers stay on duty under a shelter-in-place order (they still withdraw when symptomatic)
-                if (NAICSCodes::isHealthCare(naics_ptr[i])) { return; }
+                if (model_mw && NAICSCodes::isHealthCare(naics_ptr[i])) { return; }
                 if (amrex::Random(engine) < shelter_compliance) { withdrawn_ptr[i] = 1; }
             });
         }
