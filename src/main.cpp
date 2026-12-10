@@ -590,6 +590,12 @@ void runAgent () {
 
             if (params.shelter_start > 0 && params.shelter_start + params.shelter_length == i) { pc.shelterStop(); }
 
+            if (params.school_closure_start > 0 && params.school_closure_start == i) { pc.schoolClosureStart(); }
+
+            if (params.school_closure_start > 0 && params.school_closure_start + params.school_closure_length == i) {
+                pc.schoolClosureStop();
+            }
+
             if ((params.random_travel_int > 0) && (i % params.random_travel_int == 0)) {
                 pc.moveRandomTravel(params.random_travel_prob);
             }
@@ -625,8 +631,12 @@ void runAgent () {
 
             cur_time += 1.0_rt; // time step is one day
 
-            // early exit if no more spreading or deaths can occur
-            if (num_infected[0] == 0) { break; }
+            // early exit if no more spreading or deaths can occur for any disease
+            Long num_infected_all = 0;
+            for (int d = 0; d < params.num_diseases; d++) {
+                num_infected_all += num_infected[d];
+            }
+            if (num_infected_all == 0) { break; }
         }
     }
 

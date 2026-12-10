@@ -270,7 +270,7 @@ template <typename PCType, typename PTDType, typename PType>
 void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!< Agent container */
                                                          MFPtrVec& a_dstats, /*!< disease stats */
                                                          const int a_iter) {
-    BL_PROFILE("HospitalModel::interactAgents");
+    BL_PROFILE("HospitalModel::treatAgents");
     int n_disease = a_agents.numDiseases();
     const bool model_mw = m_model_medical_workers;
     const auto score_type = m_score_type;
