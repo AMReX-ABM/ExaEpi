@@ -6,6 +6,7 @@
 #include "AgentDefinitions.H"
 #include "HospitalData.H"
 #include "NAICS.H"
+#include "UrbanPopAgentStruct.H"
 
 // repeat macro for repeating identical tokens
 #define REPEAT_0(x)
@@ -107,6 +108,13 @@ AgentContainer::AgentContainer (const amrex::Geometry& a_geom,                  
 
     pp.query("model_medical_workers", m_model_medical_workers);
     pp.query("med_workers_proportion", m_med_workers_prop);
+    if (m_model_medical_workers) {
+        for (int k = 0; k < UrbanPop::NAICS_COUNT; ++k) {
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(NAICSCodes::isHealthCare(k) == (UrbanPop::naics_descriptions[k].rfind("62", 0) == 0),
+                                             "NAICS.H health-care indices do not match UrbanPop::naics_descriptions");
+        }
+        AMREX_ALWAYS_ASSERT(UrbanPop::naics_descriptions[NAICSCodes::hospitals] == "622");
+    }
     pp.query("shelter_compliance", m_shelter_compliance);
     queryGpuArray<int, SchoolType::total>(pp, "student_teacher_ratio", m_student_teacher_ratio);
 
@@ -743,7 +751,7 @@ void AgentContainer::shelterStart () {
             auto shelter_compliance = m_shelter_compliance;
             amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int i, amrex::RandomEngine const& engine) noexcept {
                 // medical workers stay on duty under a shelter-in-place order (they still withdraw when symptomatic)
-                if (naics_ptr[i] == NAICSCodes::NAICS::med_sca) { return; }
+                if (NAICSCodes::isHealthCare(naics_ptr[i])) { return; }
                 if (amrex::Random(engine) < shelter_compliance) { withdrawn_ptr[i] = 1; }
             });
         }
@@ -1117,7 +1125,7 @@ void AgentContainer::updateHospitalCapacities () {
                 auto p = ptd.m_aos[i];
                 auto iv = getParticleCell(p, plo, dxi, domain);
 
-                if (ptd.m_idata[IntIdx::naics][i] == NAICSCodes::NAICS::med_sca) {
+                if (NAICSCodes::isHealthCare(ptd.m_idata[IntIdx::naics][i])) {
                     Gpu::Atomic::AddNoRet(&mf_arr(iv, 0), 1.0_rt);
                     if ((!ptd.m_idata[IntIdx::withdrawn][i]) && (!inHospital(i, ptd)) &&
                         (ptd.m_runtime_idata[i0(0) + IntIdxDisease::status][i] != Status::dead)) {
@@ -1242,7 +1250,7 @@ void AgentContainer::printMedicalWorkerCounts () const {
                                  const int i) noexcept -> GpuTuple<int, int> {
                 int counts[2] = {0, 0};
                 int naics = ptd.m_idata[IntIdx::naics][i];
-                counts[0] = (naics == NAICSCodes::NAICS::med_sca ? 1 : 0);
+                counts[0] = (NAICSCodes::isHealthCare(naics) ? 1 : 0);
                 counts[1] = (naics < 0 ? 0 : 1);
                 return {counts[0], counts[1]};
             },

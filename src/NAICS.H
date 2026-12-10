@@ -1,48 +1,29 @@
 /*! @file NAICS.H
- *  \brief Contains NAICS definitions */
+ *  \brief NAICS industry codes of agents (#IntIdx::naics)
+
+    Census and UrbanPop initialization both store an index into UrbanPop::naics_descriptions
+    (UrbanPopAgentStruct.H), or -1 for agents without a job. The census data carry no industry
+    codes: census workers have index 0, and with agent.model_medical_workers the census medical
+    workers have the index of 622 (hospitals). */
 
 #pragma once
 
-#include <string>
-
-using std::string;
-
-/* Copied from UrbanPopAgentStruct.H for now to be used in CensusData
- * initializations and added an "uncategorized" code at the end; will
- * need to reconcile both at some point */
+#include <AMReX_Extension.H>
+#include <AMReX_GpuQualifiers.H>
 
 namespace NAICSCodes {
-/*! number of NAICS codes */
-const int NAICS_COUNT = 22;
-/*! string values for NAICS codes */
-static string naics_descriptions[NAICS_COUNT] = {"agr_ffh", "ext",     "utl", "con", "mfg", "whl",          "ret", "trn_whs",
-                                                 "inf",     "fin_ins", "rrl", "prf", "mgt", "adm_wmr",      "edu", "med_sca",
-                                                 "ent",     "afs",     "srv", "pad", "wfh", "uncategorized"};
-/*! NAICS codes */
-struct NAICS {
-    enum {
-        agr_ffh,
-        ext,
-        utl,
-        con,
-        mfg,
-        whl,
-        ret,
-        trn_whs,
-        inf,
-        fin_ins,
-        rrl,
-        prf,
-        mgt,
-        adm_wmr,
-        edu,
-        med_sca,
-        ent,
-        afs,
-        srv,
-        pad,
-        wfh,
-        uncat
-    };
-};
+/*! index of census workers */
+constexpr int census_worker = 0;
+/*! index of 622 (hospitals), the code of census medical workers */
+constexpr int hospitals = 210;
+/*! index of 621, the first code of health care and social assistance */
+constexpr int health_care_first = 202;
+/*! index of 6244, the last code of health care and social assistance */
+constexpr int health_care_last = 217;
+
+/*! \brief Whether a NAICS index is in health care and social assistance (the medical workers of agent.model_medical_workers) */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool isHealthCare (const int a_naics) noexcept {
+    return (a_naics >= health_care_first) && (a_naics <= health_care_last);
+}
 } // namespace NAICSCodes

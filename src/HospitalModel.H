@@ -48,7 +48,7 @@ struct HospWorkerCandidate {
     AMREX_GPU_HOST_DEVICE
     bool operator()(const int idx, const PTDType& ptd) const noexcept {
         return !inHospital(idx, ptd) && ptd.m_idata[IntIdx::work_i][idx] >= 0 && ptd.m_idata[IntIdx::workgroup][idx] > 0 &&
-               !ptd.m_idata[IntIdx::withdrawn][idx] && ptd.m_idata[IntIdx::naics][idx] == NAICSCodes::NAICS::med_sca &&
+               !ptd.m_idata[IntIdx::withdrawn][idx] && NAICSCodes::isHealthCare(ptd.m_idata[IntIdx::naics][idx]) &&
                ptd.m_idata[IntIdx::air_travel][idx] < 0 && ptd.m_idata[IntIdx::random_travel][idx] < 0;
     }
 };
@@ -533,7 +533,7 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
                     hosp_i_ptr[i] = -1;
                     hosp_j_ptr[i] = -1;
                     withdrawn_ptr[i] =
-                            (shelter_active && naics_ptr[i] != NAICSCodes::NAICS::med_sca && Random(engine) < shelter_compliance)
+                            (shelter_active && !NAICSCodes::isHealthCare(naics_ptr[i]) && Random(engine) < shelter_compliance)
                                     ? 1
                                     : 0;
                     PType& p = pstruct[i];

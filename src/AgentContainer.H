@@ -212,8 +212,8 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
      *  like other workers, no hospital capacity/transmission, baseline hospital mortality. */
     bool m_model_medical_workers = false;
 
-    /*! Proportion of workers who are medical workers, for census initialization (UrbanPop has
-     *  NAICS industry codes natively). Default ~0.13 (NAICS 62, health care and social assistance,
+    /*! Proportion of workers who are medical workers, for census initialization (UrbanPop workers
+     *  carry their NAICS code). Default ~0.13 (NAICS 62, health care and social assistance,
      *  ~14% of US employment). Only used when the medical-workers model is active. */
     amrex::Real m_med_workers_prop = 0.13_rt;
 

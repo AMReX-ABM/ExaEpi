@@ -65,7 +65,7 @@ struct WorkNborhoodCandidate {
     AMREX_GPU_HOST_DEVICE
     bool operator()(const int idx, const PTDType& ptd) const noexcept {
         return !inHospital(idx, ptd) && !ptd.m_idata[IntIdx::withdrawn][idx] &&
-               (!m_model_medical_workers || ptd.m_idata[IntIdx::naics][idx] != NAICSCodes::NAICS::med_sca) &&
+               (!m_model_medical_workers || !NAICSCodes::isHealthCare(ptd.m_idata[IntIdx::naics][idx])) &&
                ptd.m_idata[IntIdx::random_travel][idx] < 0;
     }
 };

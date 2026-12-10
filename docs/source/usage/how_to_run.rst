@@ -121,9 +121,11 @@ The following are inputs for the overall simulation:
     hospital capacity, and are subject to in-hospital transmission.
 * ``agent.med_workers_proportion`` (`float`, default ``0.13``)
     Proportion of the worker population who are medical workers (valid for census initialization
-    only; UrbanPop carries NAICS industry codes natively). Only used when
-    ``agent.model_medical_workers = true``. The default ~0.13 corresponds to NAICS 62 (health care
-    and social assistance, ~14% of US employment).
+    only). Only used when ``agent.model_medical_workers = true``. The default ~0.13 corresponds to
+    NAICS 62 (health care and social assistance, ~14% of US employment). Census and UrbanPop agents
+    use the NAICS codes of UrbanPop: the medical workers are the agents with a code from 621 to 6244
+    (health care and social assistance). Census medical workers get code 622 (hospitals); the census
+    data carry no industry, so all other census workers share NAICS index 0.
 * ``agent.max_box_size`` (`integer`, default ``16``)
     This option sets the maximum box size used for MPI domain decomposition.
 * ``diag.output_filename`` (`string`, default ``output.dat`` for a single disease,
