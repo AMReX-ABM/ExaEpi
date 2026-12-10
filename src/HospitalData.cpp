@@ -660,7 +660,11 @@ void AgentContainer::initHospitalCapacityModel (const iMultiFab* a_fips_mf, cons
 }
 
 void AgentContainer::rerouteHospitalizedToHospital (int a_iter) {
-    if (m_hosp_obj && m_hosp_obj->tractRouting()) { m_hosp_obj->rerouteHospitalized(*this, m_hosp_data, a_iter); }
+    if (hospitalRouting()) { m_hosp_obj->rerouteHospitalized(*this, m_hosp_data, a_iter); }
+}
+
+bool AgentContainer::hospitalRouting () const {
+    return m_hosp_obj && m_hosp_obj->tractRouting();
 }
 
 /*! Per-day counts of medical workers and of all other agents for disease a_d (rank-summed), for

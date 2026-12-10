@@ -708,8 +708,10 @@ void AgentContainer::updateStatus (MFPtrVec& a_disease_stats, /*!< Community-wis
             });
         }
     }
-    Redistribute();
-    AMREX_ASSERT(OK());
+    if (hospitalRouting()) {
+        Redistribute();
+        AMREX_ASSERT(OK());
+    }
 
     m_hospital->treatAgents(*this, a_disease_stats, a_iter);
 }

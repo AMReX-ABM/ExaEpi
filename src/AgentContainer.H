@@ -156,6 +156,10 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
      *  Defined in HospitalData.cpp. */
     void rerouteHospitalizedToHospital(int a_iter);
 
+    /*! \brief whether hospitalized agents are routed to hospitals outside their home community
+     *  (tract-level hospital data). Defined in HospitalData.cpp. */
+    bool hospitalRouting() const;
+
     /*! \brief update the hospital capacities in each community */
     void updateHospitalCapacities();
 
