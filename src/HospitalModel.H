@@ -92,6 +92,7 @@ struct BinaryInteractionHospAgents {
         } else if (isP(infectious_i, a_ptd) && isP(susceptible_i, a_ptd)) {
             return a_lparm->xmit_hosp_p2p * a_hosp_scale;
         }
+        return 0.0_prt;
     }
 };
 #endif
