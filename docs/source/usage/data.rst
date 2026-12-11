@@ -2,16 +2,15 @@ Input Data
 ##########
 
 ExaEpi reads its input data from the ``data/`` directory in the repository. This
-page describes the datasets and how they are organized; the hospital-capacity
-data is documented in full, and the other datasets are summarized (their detailed
-formats can be filled in over time).
+page lists the datasets and describes the hospital-capacity data in full.
 
 Directory layout
 ================
 
-- ``data/CensusData/`` -- demographic input for census initialization
-  (``<region>.dat`` files such as ``CA.dat``, ``MA.dat``, ``US.dat``), plus
-  airport (``*_airports.dat``) and air-traffic data. Each demographic file lists,
+- ``data/CensusData/`` -- census initialization input: demographic files
+  ``<region>.dat`` (``CA.dat``, ``MA.dat``, ``US.dat``, ...), worker-flow files
+  ``<region>-wf.bin`` and airport files ``*_airports.dat``, for Census 2000
+  tracts (``NM_TX_2010.dat``: 2010 tracts). Each demographic file lists,
   per unit (a census tract), the population, number of day-workers, county FIPS,
   census tract number, and age/household breakdowns. Communities of ~2000 people
   are created within each unit.
@@ -21,17 +20,16 @@ Directory layout
   ``schools_with_geoids.csv.gz``).
 - ``data/UrbanPop/`` -- UrbanPop synthetic-population binaries for UrbanPop
   initialization (which carries NAICS industry codes natively).
-- ``data/HospitalData/`` -- acute-care hospital bed supply per county/tract for
+- ``data/HospitalData/`` -- staffed hospital bed supply per county or tract for
   the medical-workers / hospital model (documented below).
-- ``data/CA_2020_Counties/``, ``data/CA_2020_Census_Tracts/``,
-  ``data/San_Francisco_Bay_Region_2020_Census_Tracts/`` -- Census TIGER/Line
-  shapefiles used by the plotting utilities and by the hospital-data preprocessing
-  (to assign hospitals to census tracts).
+- ``data/CA_2000_Census_Tracts/``, ``data/San_Francisco_Bay_Region_2000_Census_Tracts/``,
+  ``data/US_2000_Counties/`` -- Census 2000 TIGER/Line shapefiles, matching the
+  census files; used by the plotting utilities and to place hospitals in tracts.
+  ``data/CA_2020_Census_Tracts/``, ``data/CA_2020_Counties/`` and
+  ``data/San_Francisco_Bay_Region_2020_Census_Tracts/`` hold 2020 shapefiles.
 - ``data/<region>_CY<NN>AirTraffic.dat`` -- air-traffic matrices for the travel
   model.
-
-Air-traffic, census, case, and education data formats are not yet documented in
-detail here.
+- ``data/weatherData_*.csv`` -- weather data (``agent.weather_filename``).
 
 Hospital-capacity data
 ======================
@@ -50,15 +48,15 @@ Sources
   (HealthData.gov dataset ``anag-cw7u``): facility-level **staffed** and **ICU**
   beds reported weekly (2019-2024), so the bed supply can be tied to a specific
   year. This is the default source (``--source hhs``).
-- **HIFLD "Hospitals"** -- a legacy alternative (``--source hifld``). HHS already
-  supplies hospital locations (its ``geocoded_hospital_address`` point), so HIFLD
-  is not needed even for tract-level placement; **HIFLD Open is being deprecated**
-  (its layers move to the account-gated HIFLD Secure / DHS GII), so this path
-  expects a locally supplied CSV.
+- **HIFLD "Hospitals"** (``--source hifld``) -- read from a local CSV
+  (``--hifld-csv``). HHS also supplies hospital locations (its
+  ``geocoded_hospital_address`` point), so HIFLD is not needed for tract-level
+  placement.
 
-Only acute-care facilities that admit infectious-disease inpatients are kept
-(``STATUS = OPEN`` and ``TYPE`` in ``GENERAL ACUTE CARE`` / ``CRITICAL ACCESS``);
-psychiatric, rehabilitation, children's-only and military facilities are excluded.
+With ``--source hhs`` every facility that reports staffed beds for the chosen week
+is kept. With ``--source hifld`` only open acute-care facilities are kept
+(``STATUS = OPEN`` and ``TYPE`` in ``GENERAL ACUTE CARE`` or ``CRITICAL ACCESS``,
+set by ``--types``).
 
 File format
 -----------
@@ -74,11 +72,24 @@ geography::
 - ``FIPS`` is the integer county FIPS (e.g. ``6037`` for Los Angeles County),
   matching the FIPS in the demographic ``.dat`` files. ``TRACT`` is
   ``int(TRACTCE)`` (e.g. ``400`` for tract ``000400``).
-- ``beds`` is the staffed acute-care bed supply at full workforce strength;
-  ``icu_beds`` is staffed adult ICU beds.
+- ``beds`` is the number of staffed inpatient beds (HHS
+  ``inpatient_beds_7_day_avg``); ``icu_beds`` is staffed adult ICU beds.
 - ``hosp_FIPS`` / ``hosp_TRACT`` (tract level) is the hospital tract that this
   tract's patients are routed to -- itself if it has a hospital, otherwise the
   nearest one.
+
+ExaEpi reads a file as county level when a comment line contains
+``level=county`` (written by the script) and as tract level otherwise. It uses
+``beds`` and, at tract level, ``hosp_FIPS`` and ``hosp_TRACT``; ``icu_beds``,
+``n_hospitals`` and the record count are not used.
+
+The tracts of a tract-level file must be those of the census file. The census
+files use Census 2000 tracts (``NM_TX_2010.dat``: 2010 tracts), and the beds of a
+hospital in a tract that the census file does not have are not placed.
+``BayArea_hospitals_tract_2020.dat`` is built on
+``data/San_Francisco_Bay_Region_2000_Census_Tracts/`` and matches ``BayArea.dat``;
+the other tract-level files are built on 2020 tracts and place 58% to 69% of their
+beds.
 
 Generating the data
 -------------------
@@ -91,17 +102,19 @@ Install the dependencies and run the script (from ``data/HospitalData/``)::
     ../../utilities/build_hospital_data.py --state CA --year 2020 --source hhs \
         --download --hhs-week 2020-09-27 --out CA_hospitals_2020.dat
 
-    # Tract-level placement + routing (adds a Census tract shapefile)
-    ../../utilities/build_hospital_data.py --state CA --year 2020 --source hhs \
-        --download --hhs-week 2020-09-27 --level tract \
-        --tract-shapefile ../CA_2020_Census_Tracts/tl_2020_06_tract.shp \
+    # Tract-level placement and routing, on the tracts of the census file
+    SHAPE_RESTORE_SHX=YES ../../utilities/build_hospital_data.py --state CA \
+        --year 2020 --source hhs --download --hhs-week 2020-09-27 --level tract \
+        --tract-shapefile ../CA_2000_Census_Tracts/tl_2000_06_tract.shp \
         --out CA_hospitals_tract_2020.dat
 
-``--state US`` builds the whole country; ``--counties <FIPS ...>`` restricts to a
-metro area (e.g. the San Francisco Bay Area). Tract-level additionally needs a
-Census tract shapefile (the bundled CA one, or the national
-``cb_2020_us_tract_500k`` for other states) and ``geopandas``/``scipy``. Re-run
-with a new ``--year`` and matching week to update periodically.
+``--state US`` builds the whole country; ``--counties <FIPS ...>`` restricts the
+output to a list of counties. Tract level needs a tract shapefile of the census
+file's vintage (``../CA_2000_Census_Tracts/tl_2000_06_tract.shp`` for ``CA.dat``,
+``../San_Francisco_Bay_Region_2000_Census_Tracts/region_2000_censustract.shp`` for
+``BayArea.dat``) and ``geopandas``, ``shapely`` and ``scipy``;
+``SHAPE_RESTORE_SHX=YES`` lets GDAL rebuild a missing ``.shx`` index. ``--year``
+only labels the output; ``--hhs-week`` selects the data.
 
 Using the data in ExaEpi
 -------------------------
@@ -115,16 +128,14 @@ only)::
 
 The model uses the data according to its granularity:
 
-- **County-level** data sets each community's bed supply to its county's real bed
-  supply, apportioned by population. This captures real between-county bed-density
-  variation; patients are treated in their home community.
-- **Tract-level** data places beds at the tracts that actually have hospitals and
-  routes both **patients and medical staff** to the nearest hospital tract, reusing
-  the same agent-movement machinery as the home/work commute (medical workers'
-  ``work_i/work_j`` are retargeted to their hospital, which is free to set because
-  the worker-flow data only resolves home/work to census tracts). Beds, staff, and
-  patients therefore aggregate at the real hospitals, so capacity strain and the
-  workforce-availability feedback are shared across each hospital's catchment;
-  communities without a hospital are inactive in the hospital mesh.
+- **County-level** data sets each community's bed supply to its county's bed
+  supply, apportioned by population; patients are treated in their home
+  community. Communities of a county that is not in the file have no beds.
+- **Tract-level** data puts the beds of each hospital tract in the first community
+  of that tract. Patients go to the hospital tract assigned to their home tract
+  (``hosp_FIPS``, ``hosp_TRACT``) and medical workers to the one assigned to their
+  work tract, so that the beds, staff and patients of a catchment meet in one
+  community. A census tract that is not in the file keeps its patients and
+  medical workers and has no beds.
 
 See :doc:`how_to_run` for the full list of ``hospital_model.*`` input parameters.

@@ -87,7 +87,9 @@ The following are inputs for the overall simulation:
 * ``agent.shelter_length`` (`integer`, default ``0``)
     Number of days shelter-in-place is in effect.
 * ``agent.shelter_compliance`` (`float`, default ``0.95``)
-    Fraction of agents that comply with shelter-in-place order.
+    Fraction of agents that comply with shelter-in-place order. An agent that recovers or leaves the
+    hospital while the order is in force complies again with this probability. With
+    ``agent.model_medical_workers = true``, medical workers do not shelter in place.
 * ``agent.school_closure_start`` (`integer`, default ``-1``)
     Day on which to close all schools and daycares. Disabled when set to -1. While closed, every agent
     with a school (students and educators) has no school interactions, educators have no work interactions,
@@ -113,20 +115,20 @@ The following are inputs for the overall simulation:
     This option sets the desired student-teacher ratio for school levels (none, college, high, middle, elementary, daycare).
     The first entry is ignored and should always be set to 0. This option is only used with ``ic_type = census``.
 * ``agent.model_medical_workers`` (`bool`, default ``false``)
-    Master switch for the medical-workers / hospital-capacity model. When ``false`` (default),
-    medical workers are treated as ordinary workers, there is no hospital capacity limit or
-    in-hospital transmission, and hospitalized agents recover or die with the load-independent
-    baseline mortality (a run identical to one without the model, for both census and UrbanPop
-    initialization). When ``true``, medical workers are excluded from the workplace model, set the
-    hospital capacity, and are subject to in-hospital transmission. ``examples/inputs_medical_workers.bay``
-    runs the Bay Area with the model and tract-level hospital data.
+    Model medical workers and capacity-limited hospital care. With ``false``, medical workers are
+    ordinary workers, hospitals have no capacity limit and no in-hospital transmission, and
+    hospitalized agents die with the baseline probabilities. With ``true``, medical workers interact
+    at their hospital instead of at work, set the hospital capacity (see the ``hospital_model`` inputs
+    below), do not shelter in place, and are subject to in-hospital transmission; the death probability
+    of hospitalized agents rises with the hospital load. ``examples/inputs_medical_workers.bay`` runs
+    the Bay Area with the model and tract-level hospital data.
 * ``agent.med_workers_proportion`` (`float`, default ``0.13``)
-    Proportion of the worker population who are medical workers (valid for census initialization
-    only). Only used when ``agent.model_medical_workers = true``. The default ~0.13 corresponds to
-    NAICS 62 (health care and social assistance, ~14% of US employment). Census and UrbanPop agents
-    use the NAICS codes of UrbanPop: the medical workers are the agents with a code from 621 to 6244
-    (health care and social assistance). Census medical workers get code 622 (hospitals); the census
-    data carry no industry, so all other census workers share NAICS index 0.
+    Proportion of the workers aged 18 to 64 of each work community that become medical workers
+    (census initialization only). Used only with ``agent.model_medical_workers = true``. The default
+    corresponds to NAICS 62 (health care and social assistance, about 14% of US employment). Census
+    and UrbanPop agents use the NAICS codes of UrbanPop: the medical workers are the agents with a code
+    from 621 to 6244. Census medical workers get code 622 (hospitals); the census data carry no
+    industry, so all other census workers share NAICS index 0.
 * ``agent.max_box_size`` (`integer`, default ``16``)
     This option sets the maximum box size used for MPI domain decomposition.
 * ``diag.output_filename`` (`string`, default ``output.dat`` for a single disease,
@@ -134,7 +136,8 @@ The following are inputs for the overall simulation:
     Filename for the output data; the number of list elements must be the same as ``agent.number_of_diseases``.
     The default is ``output.dat`` for ``agent.number_of_diseases = 1`` and ``output_[disease name].dat``
     for ``agent.number_of_diseases > 1``, where ``[disease name]`` is from the list of names specified
-    in ``agent.disease_names`` (or the default values).
+    in ``agent.disease_names`` (or the default values). With more than one disease, an agent
+    hospitalized for several diseases is counted at its highest level (hospital, ICU, ventilator).
 
 
 The following inputs specify the disease parameters:
@@ -210,14 +213,16 @@ The following inputs specify the disease parameters:
     This parameter is only used if ``disease.hospital_stay_type`` is ``random``.
 * ``disease.xmit_work`` (`float`, default ``0.0575``)
     Transmission probability within a workgroup.
-* ``disease.xmit_hosp_d2d`` (`float`, default ``0.1*disease.xmit_work``)
-    Transmission probability within a hospital workgroup (between medical workers). Default is ~1/10th of ``disease.xmit_work``: workplace-intensity contact reduced ~90% by PPE/precautions among staff. Used only when the medical-workers model is active.
-* ``disease.xmit_hosp_p2d`` (`float`, default ``0.1*disease.xmit_work``)
-    Transmission probability within a hospital (from patient to medical worker). Default ~0.1*xmit_work reflects elevated but PPE-reduced frontline-staff risk.
-* ``disease.xmit_hosp_d2p`` (`float`, default ``0.1*disease.xmit_work``)
-    Transmission probability within a hospital (from medical worker to patient).
-* ``disease.xmit_hosp_p2p`` (`float`, default ``0.3*disease.xmit_work``)
-    Transmission probability within a hospital (between patients), who share wards with less mutual protection.
+* ``disease.xmit_hosp_d2d`` (`float`, default ``0.00575``)
+    Transmission probability between medical workers of the same hospital workgroup.
+* ``disease.xmit_hosp_p2d`` (`float`, default ``0.00575``)
+    Transmission probability from a patient to a medical worker in the same hospital.
+* ``disease.xmit_hosp_d2p`` (`float`, default ``0.00575``)
+    Transmission probability from a medical worker to a patient in the same hospital.
+* ``disease.xmit_hosp_p2p`` (`float`, default ``0.01725``)
+    Transmission probability between patients in the same hospital. The four defaults are 0.1, 0.1,
+    0.1 and 0.3 times the default ``disease.xmit_work``; they do not change with ``disease.xmit_work``
+    or ``disease.p_trans``. Used only with ``agent.model_medical_workers = true``.
 * ``disease.xmit_comm`` (`list of float`, default ``0.000018125 0.000054375 0.000145 0.000145 0.000145 0.0002175``)
     Transmission probabilities at the community level, for both work and home locations,
     given the age group of the susceptible agent (0-4, 5-17, 18-29, 30-49, 50-64).
@@ -284,35 +289,37 @@ can be specified as follows:
 where ``[disease name]`` is any of the names specified in ``agent.disease_names`` (or the
 default value), and ``[key]`` is any of the parameters listed above.
 
-The following inputs specify parameters for the hospital model.
+The following inputs specify parameters for the hospital model. They are used only with
+``agent.model_medical_workers = true``.
 
 * ``hospital_model.staffed_beds_per_1000`` (`float`, default ``2.4``)
     Staffed hospital beds per 1000 population at full workforce strength. Sets each community's
     bed supply (``bed_supply = staffed_beds_per_1000/1000 x population``). The hospital capacity is
-    this supply scaled by workforce availability (``capacity = bed_supply x available_workers /
-    full_strength_workers``), so capacity falls as medical workers fall ill, withdraw, or die. The
-    default ~2.4 matches US staffed-bed density (AHA). Used only when the medical-workers model is active.
+    this supply scaled by workforce availability (``capacity = bed_supply x (available_workers /
+    full_strength_workers)^capacity_exponent``), so capacity falls as medical workers withdraw, are
+    hospitalized, or die. A community with no medical workers has no capacity limit; one with medical
+    workers but no available workers or no beds has the load ``4 x halfscore_load``. The default
+    matches the US staffed-bed density (AHA).
 * ``hospital_model.capacity_exponent`` (`float`, default ``1``)
     Exponent of the workforce scaling of the hospital capacity: ``capacity = bed_supply x
     (available_workers / full_strength_workers)^capacity_exponent``. The default ``1`` scales the
     capacity in proportion to the available workforce. Values below ``1`` model hospitals that absorb
     part of the absences (capacity falls more slowly than the workforce); values above ``1`` model a
     capacity that falls faster than the workforce; ``0`` fixes the capacity at the bed supply,
-    independent of workforce availability. Must be non-negative. Used only when the
-    medical-workers model is active.
+    independent of workforce availability. Must be non-negative.
 * ``hospital_model.use_HHS_data`` (`bool`, default ``false``)
-    Set each community's staffed-bed supply from real hospital data (built by
-    ``utilities/build_hospital_data.py`` from HHS public facility data) instead of the uniform
-    ``staffed_beds_per_1000`` density. County-level data apportions each county's beds to its
-    communities by population (capturing real between-county bed-density variation); tract-level
-    data places hospitals at real tracts and routes patients (and staff) to the nearest hospital.
-    Census initialization only.
+    Set each community's staffed-bed supply from hospital data (built by
+    ``utilities/build_hospital_data.py`` from HHS facility data, see :doc:`data`) instead of the
+    uniform ``staffed_beds_per_1000`` density. County-level data apportions each county's beds to its
+    communities by population; tract-level data places the beds in the hospital tracts and routes
+    patients and medical workers to them. Census initialization only; ignored with
+    ``agent.ic_type = urbanpop``.
 * ``hospital_model.hospital_data_file`` (`string`, default empty)
     Path to the hospital bed-supply ``.dat`` file (see ``data/HospitalData/``). Required when
     ``use_HHS_data = true``.
 * ``hospital_model.score_minimum`` (`float`, default ``0.1``)
     The minimum hospital score (quality of treatment) when a hospital is overloaded (i.e., number of patients with
-    respect to its capacity) to a very high degree.
+    respect to its capacity) to a very high degree. Must be below ``1``.
 * ``hospital_model.halfscore_load`` (`float`, default ``5``)
     The excess load (load minus one) at which the hospital's score falls halfway from ``1`` to
     ``score_minimum``. The load ``L`` is the number of patients divided by the capacity. The score
@@ -325,33 +332,46 @@ The following inputs specify parameters for the hospital model.
     the score is ``1 - (1 - score_minimum) g(x)``, where ``g = (exp(k x) - 1) / ((exp(k x_h) - 1) +
     (exp(k x) - 1))`` for ``logistic`` (``k = score_steepness``), ``g = min(1, x / (2 x_h))`` for
     ``linear``, and ``g = 1 - 2^(-x / x_h)`` for ``saturating``. Every shape gives ``g = 1/2`` at
-    ``x = x_h``. ``linear`` reaches the floor at ``x = 2 x_h``; ``saturating`` degrades fastest just
-    above capacity.
+    ``x = x_h``. ``linear`` reaches the floor at ``x = 2 x_h``; ``saturating`` degrades faster than
+    ``linear`` just above capacity.
 * ``hospital_model.score_steepness`` (`float`, default ``1``)
     Steepness ``k`` of the ``logistic`` shape. The default ``1`` gives the score above; larger
     values delay the degradation and make it more abrupt around ``x = halfscore_load``. Must be
     positive.
 * ``hospital_model.mortality_multiplier_max`` (`float`, default ``3``)
-    Mortality multiplier under the worst treatment quality. A hospitalized agent with accumulated
-    treatment quality ``q`` dies with probability ``min(1, M x p_baseline)``, where
-    ``M = 1 + (mortality_multiplier_max - 1) (1 - q)`` and ``p_baseline`` is the load-independent
-    death probability; ``M = 1`` under unimpaired care (``q = 1``).
+    Mortality multiplier at the lowest treatment quality. A hospitalized agent with treatment quality
+    ``q`` dies with probability ``min(1, M x p_baseline)``, where
+    ``M = 1 + (mortality_multiplier_max - 1) (1 - q) / (1 - score_minimum)`` and ``p_baseline`` is the
+    load-independent death probability. ``M = 1`` for ``q = 1`` and ``M = mortality_multiplier_max``
+    for ``q = score_minimum``; with ``treatment_score_type = cumulative``, ``q`` can fall below
+    ``score_minimum`` and ``M`` above ``mortality_multiplier_max``.
 * ``hospital_model.treatment_score_type`` (`string`, ``minimum`` or ``cumulative``, default ``minimum``)
     How an admitted agent's treatment quality ``q`` accumulates the daily hospital scores over its
     stay: ``minimum`` keeps the lowest daily score, and ``cumulative`` multiplies the daily scores.
 * ``hospital_model.patient_transfer`` (`bool`, default ``true``)
-    With tract-level hospital data, admit a new patient whose nearest hospital is over capacity
+    With tract-level hospital data, admit a new patient whose assigned hospital is over capacity
     (judged by the previous day's load) to the lowest-load hospital in the same county instead.
     Inert until a hospital exceeds its capacity.
 * ``hospital_model.transfer_output_file`` (`string`, default empty)
-    When set, and ``patient_transfer`` is ``true``, append one line per day and source hospital with
-    the number of patients transferred (day, source and target county FIPS and tract, count).
+    With tract-level data and ``patient_transfer = true``, write one line per day and source hospital
+    with transfers: the day, the source and target county FIPS and tract, and the number of patients.
+    The file is overwritten at the start of a run, including a restart.
 * ``hospital_model.workgroup_size`` (`int`, default ``agent.workgroup_size``)
     Size of the workgroups into which each hospital's medical workforce is divided. The groups set
     the worker-to-worker in-hospital transmission; the capacity depends on the total available
-    workforce only.
+    workforce only. Not used with county-level data, where the medical workers of each community form
+    one workgroup.
 * ``hospital_model.write_pltfiles`` (`bool`, default ``false``)
-    Write hospital scores and capacities to `plt` files
+    Write the hospital data of each community to AMReX plotfiles ``hospital_data_<day>`` every
+    ``agent.plot_int`` days (every day when ``agent.plot_int`` is not set), with the components
+    ``hospital_score``, ``patient_capacity``, ``hospital_load``, ``num_patients``,
+    ``num_available_frontline_medworkers``, ``baseline_frontline_medworkers`` and
+    ``staffed_bed_supply``. Not written when ``agent.plot_int`` is negative.
+
+With ``agent.model_medical_workers = true``, ExaEpi also writes ``medical_workers.dat``
+(``medical_workers_[disease name].dat`` for several diseases), one line per day with the columns
+``Day MW_tot MW_susc MW_newinf OW_tot OW_susc OW_newinf MW_dead OW_dead``: the numbers of medical
+workers (``MW``) and other workers (``OW``) in total, susceptible, newly infected that day, and dead.
 
 In addition to the ExaEpi inputs, there are also a number of runtime options that can be configured for AMReX itself.
 Please see <https://amrex-codes.github.io/amrex/docs_html/GPU.html#inputs-parameters>`__ for more information on these options.

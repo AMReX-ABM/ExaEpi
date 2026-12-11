@@ -4,7 +4,7 @@
 This script produces a small whitespace-delimited ``.dat`` file giving the
 acute-care hospital bed supply per U.S. county (FIPS), optionally per census
 tract, for use by ExaEpi's medical-workers / hospital model
-(``hospital_model.use_HIFLD_HHS_data = true``). The bed supply is tied to a
+(``hospital_model.use_HHS_data = true``). The bed supply is tied to a
 particular year so the dataset can be regenerated periodically.
 
 Data sources (public)
@@ -17,10 +17,8 @@ Data sources (public)
   Reliable Socrata API, no account. Portal:
   https://healthdata.gov/Hospital/COVID-19-Reported-Patient-Impact-and-Hospital-Capa/anag-cw7u
   (For dates after 2024 the successor is CDC NHSN hospital respiratory data.)
-* HIFLD "Hospitals" -- legacy alternative (``--source hifld``), hospital point
-  locations + licensed beds. **HIFLD Open is being deprecated** (its layers are
-  moving to the account-gated HIFLD Secure / DHS GII), so this path now expects a
-  locally supplied CSV (``--hifld-csv``) rather than a download.
+* HIFLD "Hospitals" (``--source hifld``) -- hospital point locations and licensed
+  beds, read from a local CSV (``--hifld-csv``).
 
 We keep only facilities that can admit infectious-disease inpatients. For HHS,
 every reporting facility with staffed beds is kept; for HIFLD, ``STATUS == OPEN``
@@ -34,7 +32,7 @@ one row per geography::
     # provenance ...
     <N>
     FIPS  beds  icu_beds  n_hospitals               (county level)
-    FIPS  TRACT  beds  icu_beds  n_hospitals         (tract level)
+    FIPS  TRACT  beds  icu_beds  n_hospitals  hosp_FIPS  hosp_TRACT  (tract level)
 
 ``FIPS`` is the integer county FIPS (e.g. 6001 for Alameda County, CA), matching
 the integer FIPS used in ExaEpi's demographic ``.dat`` files. ``icu_beds`` is 0
@@ -49,14 +47,13 @@ output additionally requires ``geopandas``.
 
 Examples
 --------
-    # county level from a downloaded HIFLD CSV, 2023 vintage
-    ./build_hospital_data.py --state CA --year 2023 \\
-        --hifld-csv Hospitals.csv --out ../data/HospitalData/CA_hospitals_2023.dat
+    # county level from HHS, for one reporting week
+    ./build_hospital_data.py --state CA --year 2020 --source hhs --download \\
+        --hhs-week 2020-09-27 --out ../data/HospitalData/CA_hospitals_2020.dat
 
-    # add HHS ICU/staffed beds for a chosen reporting week
-    ./build_hospital_data.py --state CA --year 2021 \\
-        --hifld-csv Hospitals.csv --hhs-csv hhs_facility.csv \\
-        --hhs-week 2021-01-08 --out ../data/HospitalData/CA_hospitals_2021.dat
+    # county level from a local HIFLD CSV
+    ./build_hospital_data.py --state CA --year 2023 --source hifld \\
+        --hifld-csv Hospitals.csv --out ../data/HospitalData/CA_hospitals_2023.dat
 """
 
 import argparse
@@ -165,7 +162,7 @@ def load_hhs_by_county(args, sfips, required):
     Returns a DataFrame indexed by FIPS with columns staffed_beds, icu_beds, or
     None when HHS data is neither requested nor required. ``--hhs-week`` selects a
     reporting week (Sunday-dated, e.g. 2021-12-26); without it, all weeks are
-    averaged per county."""
+    summed per county."""
     if not args.hhs_csv and not args.download and not required:
         return None
     if args.hhs_csv:
@@ -362,13 +359,13 @@ def main(argv=None):
     p.add_argument("--state", required=True, help="State postal code (e.g. CA) or 2-digit FIPS")
     p.add_argument("--year", required=True, help="Dataset vintage year (tags the output)")
     p.add_argument("--level", choices=["county", "tract"], default="county")
-    p.add_argument("--hifld-csv", help="Local HIFLD Hospitals CSV (preferred)")
+    p.add_argument("--hifld-csv", help="Local HIFLD Hospitals CSV (--source hifld)")
     p.add_argument("--hhs-csv", help="Local HHS facility-capacity CSV (optional, for ICU/staffed beds)")
-    p.add_argument("--hhs-week", help="HHS collection_week prefix to select, e.g. 2021-01-08")
+    p.add_argument("--hhs-week", help="HHS collection_week prefix to select, e.g. 2020-09-27")
     p.add_argument("--tract-shapefile", help="TIGER tract .shp for --level tract")
     p.add_argument("--source", choices=["hhs", "hifld"], default="hhs",
                    help="Bed source: hhs (geocoded staffed/ICU beds, year-tied, reliable; default) "
-                        "or hifld (legacy local CSV -- HIFLD Open is being deprecated)")
+                        "or hifld (local CSV, --hifld-csv)")
     p.add_argument("--counties", nargs="+", help="Restrict to these 5-digit county FIPS (e.g. a metro area)")
     p.add_argument("--types", nargs="+", default=DEFAULT_ACUTE_TYPES, help="HIFLD TYPE values to keep")
     p.add_argument("--download", action="store_true", help="Fetch from documented endpoints (verify URLs)")
