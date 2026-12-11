@@ -362,10 +362,10 @@ The following inputs specify parameters for the hospital model. They are used on
     one workgroup.
 * ``hospital_model.write_pltfiles`` (`bool`, default ``false``)
     Write the hospital data of each community to AMReX plotfiles ``hospital_data_<day>`` every
-    ``agent.plot_int`` days (every day when ``agent.plot_int`` is not set), with the components
-    ``hospital_score``, ``patient_capacity``, ``hospital_load``, ``num_patients``,
-    ``num_available_frontline_medworkers``, ``baseline_frontline_medworkers`` and
-    ``staffed_bed_supply``. Not written when ``agent.plot_int`` is negative.
+    ``agent.plot_int`` days, with the components ``hospital_score``, ``patient_capacity``,
+    ``hospital_load``, ``num_patients``, ``num_available_frontline_medworkers``,
+    ``baseline_frontline_medworkers`` and ``staffed_bed_supply``. Not written unless
+    ``agent.plot_int`` is positive.
 
 With ``agent.model_medical_workers = true``, ExaEpi also writes ``medical_workers.dat``
 (``medical_workers_[disease name].dat`` for several diseases), one line per day with the columns

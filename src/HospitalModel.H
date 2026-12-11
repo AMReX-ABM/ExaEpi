@@ -122,7 +122,7 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
 
         ParmParse pp_agent("agent");
         pp_agent.query("plot_int", m_plot_int);
-        if (m_plot_int < 0) { m_write_pltfiles = false; }
+        if (m_plot_int <= 0) { m_write_pltfiles = false; }
 
         if (m_model_medical_workers) {
             Print() << "Initialized hospital model...\n";
@@ -237,7 +237,7 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
     int m_num_underserved_patients;
 
     /*! Plotting interval */
-    int m_plot_int = 1;
+    int m_plot_int = -1;
 
     /*! "Very large" finite number to set hospital load to when zero active medical workers */
     Real m_very_large_number = 4.0_rt * m_sc_half_load;
