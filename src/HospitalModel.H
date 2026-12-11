@@ -252,6 +252,7 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
       + If the agent is not hospitalized, do nothing.
       + Else: implement the treatment
               discharge once treatment is complete
+    + With tract-level hospital routing, count the day's admissions at the hospital community
 */
 template <typename PCType, typename PTDType, typename PType>
 void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!< Agent container */
@@ -265,6 +266,7 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
     const auto mort_mult_max = m_mort_mult_max;
     const bool shelter_active = a_agents.shelterActive();
     const amrex::Real shelter_compliance = a_agents.shelterCompliance();
+    const bool count_admissions = a_agents.hospitalRouting();
 
     if (model_mw) { computeHospitalScores(a_agents, a_iter); }
     m_num_underserved_patients = 0;
@@ -365,6 +367,33 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
                 }
             });
             Gpu::synchronize();
+
+            // with tract-level routing, the day's admissions are counted here at the hospital cell (else by DiseaseStatus)
+            if (count_admissions) {
+                GpuArray<Array4<Real>, ExaEpi::max_num_diseases> ds_arrs;
+                for (int d = 0; d < n_disease; d++) {
+                    ds_arrs[d] = (*a_dstats[d])[mfi].array();
+                }
+                ParallelFor(np, [=] AMREX_GPU_DEVICE (int i) noexcept {
+                    bool admitted = false;
+                    for (int d = 0; d < n_disease; d++) {
+                        if (isNewlyHospitalized(i, ptd, d)) { admitted = true; }
+                    }
+                    if (!admitted) { return; }
+                    const int lvl = level_before_ptr[i];
+                    for (int d = 0; d < n_disease; d++) {
+                        Gpu::Atomic::AddNoRet(&ds_arrs[d](stay_i_ptr[i], stay_j_ptr[i], 0, DiseaseStats::hospitalization),
+                                              1.0_rt);
+                        if (lvl >= 2) {
+                            Gpu::Atomic::AddNoRet(&ds_arrs[d](stay_i_ptr[i], stay_j_ptr[i], 0, DiseaseStats::ICU), 1.0_rt);
+                        }
+                        if (lvl >= 3) {
+                            Gpu::Atomic::AddNoRet(&ds_arrs[d](stay_i_ptr[i], stay_j_ptr[i], 0, DiseaseStats::ventilator), 1.0_rt);
+                        }
+                    }
+                });
+                Gpu::synchronize();
+            }
 
             Gpu::Buffer<int> underserved_agents({0});
             auto* underserved_agents_ptr = underserved_agents.data();

@@ -67,7 +67,8 @@ class DiseaseStatus {
         age-group-wise probabilities to move agent to ICU and then to ventilator. Adjust timer
         accordingly.
       + Update the community-wise disease stats tracker MultiFab according to hospitalization/ICU/vent
-        status (using the agent's home community)
+        status (using the agent's home community; with tract-level hospital routing,
+        HospitalModel::treatAgents counts them at the hospital community instead)
       + Else (beyond 3 days), count down hospital timer if agent is hospitalized. At end of hospital
         stay, determine if agent is #Status dead or #Status::immune. For non-hospitalized agents,
         set them to #Status::immune after latent length + infection length days.
@@ -84,6 +85,7 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
     const bool shelter_active = a_agents.shelterActive();
     const amrex::Real shelter_compliance = a_agents.shelterCompliance();
     const bool model_mw = a_agents.modelMedicalWorkers();
+    const bool count_at_home = !a_agents.hospitalRouting();
 
     for (int lev = 0; lev <= a_agents.finestLevel(); ++lev) {
         auto& plev = a_agents.GetParticles(lev);
@@ -219,19 +221,23 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
                 if (marked_for_hosp_ptr[i] == 1) { assignHospital(i, hosp_i_ptr, hosp_j_ptr, ptd); }
             });
 
-            for (int d = 0; d < n_disease; d++) {
-                auto ds_arr = (*a_stats[d])[mfi].array();
-                ParallelFor(np, [=] AMREX_GPU_DEVICE (int i) noexcept {
-                    if (marked_for_hosp_ptr[i] == 1) {
-                        Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::hospitalization), 1.0_rt);
-                    }
-                    if (marked_for_ICU_ptr[i] == 1) {
-                        Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::ICU), 1.0_rt);
-                    }
-                    if (marked_for_vent_ptr[i] == 1) {
-                        Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::ventilator), 1.0_rt);
-                    }
-                });
+            // with tract-level hospital routing, HospitalModel::treatAgents counts the admissions at the hospital cell
+            if (count_at_home) {
+                for (int d = 0; d < n_disease; d++) {
+                    auto ds_arr = (*a_stats[d])[mfi].array();
+                    ParallelFor(np, [=] AMREX_GPU_DEVICE (int i) noexcept {
+                        if (marked_for_hosp_ptr[i] == 1) {
+                            Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::hospitalization),
+                                                  1.0_rt);
+                        }
+                        if (marked_for_ICU_ptr[i] == 1) {
+                            Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::ICU), 1.0_rt);
+                        }
+                        if (marked_for_vent_ptr[i] == 1) {
+                            Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::ventilator), 1.0_rt);
+                        }
+                    });
+                }
             }
 
             Gpu::synchronize();
