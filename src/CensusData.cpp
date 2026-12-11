@@ -4,9 +4,15 @@
 #include <AMReX_ParticleUtil.H>
 
 #include "CensusData.H"
+#include "UrbanPopData.H"
 
 using namespace amrex;
 using namespace ExaEpi;
+
+namespace {
+/*! NAICS index of census workers, whose industry is unknown */
+constexpr int census_worker_naics = 0;
+} // namespace
 
 void CensusData::init (ExaEpi::TestParams& params, Geometry& geom, BoxArray& ba, DistributionMapping& dm) {
 
@@ -576,7 +582,7 @@ void CensusData::readWorkerflow (AgentContainer& pc, /*!< Agent container (parti
                 work_i_ptr[ip] = comm_to_iv[0];
                 work_j_ptr[ip] = comm_to_iv[1];
 
-                naics_ptr[ip] = NAICSCodes::census_worker;
+                naics_ptr[ip] = census_worker_naics;
 
                 number = (unsigned int)rint(((Real)Ndaywork[to]) / ((Real)workgroup_size * (Start[to + 1] - Start[to])));
                 if (number) {
@@ -686,7 +692,7 @@ void CensusData::assignTeachersAndWorkgroup (AgentContainer& a_pc) {
             // skip non-workers
             if (workgroup_ptr[ip] == 0) { continue; }
             // skip workers already assigned to other professions
-            if (naics_ptr[ip] != NAICSCodes::census_worker) { continue; }
+            if (naics_ptr[ip] != census_worker_naics) { continue; }
 
             int high_teachers = high_teachers_ptr[comm];
             int middle_teachers = middle_teachers_ptr[comm];
@@ -898,7 +904,7 @@ int CensusData::setAsMedicalWorkers (AgentContainer& a_pc, Gpu::HostVector<int>&
             // skip non-workers
             if (workgroup_ptr[ip] == 0) { continue; }
             // skip workers already assigned to other professions
-            if (naics_ptr[ip] != NAICSCodes::census_worker) { continue; }
+            if (naics_ptr[ip] != census_worker_naics) { continue; }
 
             auto iv_work = IntVect(AMREX_D_DECL(work_i_ptr[ip], work_j_ptr[ip], 0));
             if (((a_local) && (!boxesContainIV(iv_work, local_boxes))) ||
@@ -911,7 +917,7 @@ int CensusData::setAsMedicalWorkers (AgentContainer& a_pc, Gpu::HostVector<int>&
 
             int n_medworkers = medworkers_ptr[comm];
             if (n_medworkers > 0) {
-                naics_h[ip] = NAICSCodes::hospitals;
+                naics_h[ip] = UrbanPop::NAICS::_622;
 
                 // Right now, each community has a medical facility;
                 // let it be in neighborhood 0

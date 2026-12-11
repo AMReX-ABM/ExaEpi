@@ -7,7 +7,7 @@
 
 #include "AgentDefinitions.H"
 #include "InteractionModel.H"
-#include "NAICS.H"
+#include "UrbanPopData.H"
 
 using namespace amrex;
 
@@ -63,7 +63,7 @@ struct WorkCandidate {
     bool operator()(const int idx, const PTDType& ptd) const noexcept {
         return !inHospital(idx, ptd) && ptd.m_idata[IntIdx::work_i][idx] >= 0 && ptd.m_idata[IntIdx::workgroup][idx] > 0 &&
                !ptd.m_idata[IntIdx::withdrawn][idx] &&
-               (!m_model_medical_workers || !NAICSCodes::isHealthCare(ptd.m_idata[IntIdx::naics][idx])) &&
+               (!m_model_medical_workers || !UrbanPop::isHealthCare(ptd.m_idata[IntIdx::naics][idx])) &&
                ptd.m_idata[IntIdx::air_travel][idx] < 0 && ptd.m_idata[IntIdx::random_travel][idx] < 0 &&
                ptd.m_idata[IntIdx::school_closed][idx] == 0;
     }

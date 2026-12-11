@@ -54,7 +54,7 @@ struct IntIdx {
         school_grade,  /*!< school grade, including universities */
         school_id,     /*!< ID for a given school */
         school_closed, /*!< 0 for open, 1 for closed */
-        naics,         /*!< industry NAICS code for business employed at */
+        naics,         /*!< industry index in UrbanPop::naics_descriptions; -1 for non-workers */
         workgroup,     /*!< workgroup ID */
         work_nborhood, /*!< work neighborhood ID */
         withdrawn,     /*!< quarantine status */

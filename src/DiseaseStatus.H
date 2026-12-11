@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "AgentDefinitions.H"
-#include "NAICS.H"
+#include "UrbanPopData.H"
 
 using namespace amrex;
 
@@ -204,7 +204,7 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
                                          static_cast<ParticleReal>(immune_length_loc);
                         symptomatic_ptr[i] = SymptomStatus::presymptomatic;
                         // recovery clears withdrawal; re-apply shelter-in-place if in force (medical workers exempt)
-                        withdrawn_ptr[i] = (shelter_active && !(model_mw && NAICSCodes::isHealthCare(naics_ptr[i])) &&
+                        withdrawn_ptr[i] = (shelter_active && !(model_mw && UrbanPop::isHealthCare(naics_ptr[i])) &&
                                             Random(engine) < shelter_compliance)
                                                    ? 1
                                                    : 0;

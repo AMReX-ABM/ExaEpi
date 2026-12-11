@@ -13,7 +13,7 @@
 #include "AgentDefinitions.H"
 #include "DiseaseParm.H"
 #include "InteractionModel.H"
-#include "NAICS.H"
+#include "UrbanPopData.H"
 #include "Utils.H"
 
 using namespace amrex;
@@ -42,7 +42,7 @@ struct HospWorkerCandidate {
     AMREX_GPU_HOST_DEVICE
     bool operator()(const int idx, const PTDType& ptd) const noexcept {
         return !inHospital(idx, ptd) && ptd.m_idata[IntIdx::work_i][idx] >= 0 && ptd.m_idata[IntIdx::workgroup][idx] > 0 &&
-               !ptd.m_idata[IntIdx::withdrawn][idx] && NAICSCodes::isHealthCare(ptd.m_idata[IntIdx::naics][idx]) &&
+               !ptd.m_idata[IntIdx::withdrawn][idx] && UrbanPop::isHealthCare(ptd.m_idata[IntIdx::naics][idx]) &&
                ptd.m_idata[IntIdx::air_travel][idx] < 0 && ptd.m_idata[IntIdx::random_travel][idx] < 0;
     }
 };
@@ -487,7 +487,7 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
                     // discharge; re-apply shelter-in-place if in force (medical workers exempt)
                     hosp_i_ptr[i] = -1;
                     hosp_j_ptr[i] = -1;
-                    withdrawn_ptr[i] = (shelter_active && !(model_mw && NAICSCodes::isHealthCare(naics_ptr[i])) &&
+                    withdrawn_ptr[i] = (shelter_active && !(model_mw && UrbanPop::isHealthCare(naics_ptr[i])) &&
                                         Random(engine) < shelter_compliance)
                                                ? 1
                                                : 0;

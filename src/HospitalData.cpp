@@ -8,7 +8,7 @@
 #include "AgentDefinitions.H"
 #include "DemographicData.H"
 #include "HospitalModel.H"
-#include "NAICS.H"
+#include "UrbanPopData.H"
 
 #include <algorithm>
 #include <cmath>
@@ -157,7 +157,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
                 auto work_i_ptr = soa.GetIntData(IntIdx::work_i).data();
                 auto work_j_ptr = soa.GetIntData(IntIdx::work_j).data();
                 amrex::ParallelFor(np, [=] AMREX_GPU_DEVICE (int ip) noexcept {
-                    if (NAICSCodes::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
+                    if (UrbanPop::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
                         IntVect wiv{AMREX_D_DECL(work_i_ptr[ip], work_j_ptr[ip], 0)};
                         const Long c = domain.index(wiv);
                         if ((c >= 0) && (c < ncell)) { Gpu::Atomic::AddNoRet(&mwc[c], 1); }
@@ -192,7 +192,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
                 auto work_j_ptr = soa.GetIntData(IntIdx::work_j).data();
                 auto workgroup_ptr = soa.GetIntData(IntIdx::workgroup).data();
                 amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int ip, RandomEngine const& engine) noexcept {
-                    if (NAICSCodes::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
+                    if (UrbanPop::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
                         IntVect wiv{AMREX_D_DECL(work_i_ptr[ip], work_j_ptr[ip], 0)};
                         const Long c = domain.index(wiv);
                         if ((c >= 0) && (c < ncell)) { workgroup_ptr[ip] = 1 + Random_int(ngrp[c], engine); }
@@ -343,7 +343,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
                 auto work_i_ptr = soa.GetIntData(IntIdx::work_i).data();
                 auto work_j_ptr = soa.GetIntData(IntIdx::work_j).data();
                 amrex::ParallelFor(np, [=] AMREX_GPU_DEVICE (int ip) noexcept {
-                    if (NAICSCodes::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
+                    if (UrbanPop::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
                         IntVect wiv{AMREX_D_DECL(work_i_ptr[ip], work_j_ptr[ip], 0)};
                         const int c = static_cast<int>(dom.index(wiv));
                         if ((c >= 0) && (c < Ncommunity)) {
@@ -397,7 +397,7 @@ void HospitalData::initialize (AgentContainer& a_pc, MultiFab& a_hosp_data, cons
                 auto work_j_ptr = soa.GetIntData(IntIdx::work_j).data();
                 auto workgroup_ptr = soa.GetIntData(IntIdx::workgroup).data();
                 amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int ip, RandomEngine const& engine) noexcept {
-                    if (NAICSCodes::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
+                    if (UrbanPop::isHealthCare(naics_ptr[ip]) && (work_i_ptr[ip] >= 0)) {
                         // the work cell is the hospital cell
                         IntVect wiv{AMREX_D_DECL(work_i_ptr[ip], work_j_ptr[ip], 0)};
                         const int c = static_cast<int>(dom.index(wiv));
@@ -624,8 +624,8 @@ std::array<Long, 8> AgentContainer::getMedicalWorkerCounts (const int a_d) {
                 const int work_i = ptd.m_idata[IntIdx::work_i][i];
                 const int status = ptd.m_runtime_idata[i0(a_d) + IntIdxDisease::status][i];
                 const bool worker = (work_i >= 0);
-                const bool mw = worker && NAICSCodes::isHealthCare(naics);
-                const bool ow = worker && !NAICSCodes::isHealthCare(naics);
+                const bool mw = worker && UrbanPop::isHealthCare(naics);
+                const bool ow = worker && !UrbanPop::isHealthCare(naics);
                 const bool at_risk = (status == Status::never) || (status == Status::susceptible);
                 const bool new_inf = isNewlyInfected(i, ptd, a_d);
                 const bool dead = (status == Status::dead); // cumulative deaths (status stays dead)
