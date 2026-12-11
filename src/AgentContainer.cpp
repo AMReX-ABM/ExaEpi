@@ -336,11 +336,13 @@ void AgentContainer::moveAirTravel (const iMultiFab& unit_mf, AirTravelFlow& air
     BL_PROFILE("AgentContainer::moveAirTravel");
     for (int lev = 0; lev <= finestLevel(); ++lev) {
         auto& plev = GetParticles(lev);
+        const Box domain = Geom(lev).Domain();
+        const auto start_ptr = demo.Start_d.data();
+        const int nunit = demo.Nunit;
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
         for (MFIter mfi = MakeMFIter(lev); mfi.isValid(); ++mfi) {
-            const auto unit_arr = unit_mf[mfi].array();
             auto& ptile = plev[{mfi.index(), mfi.LocalTileIndex()}];
             const auto& ptd = ptile.getParticleTileData();
             auto& aos = ptile.GetArrayOfStructs();
@@ -358,9 +360,19 @@ void AgentContainer::moveAirTravel (const iMultiFab& unit_mf, AirTravelFlow& air
             auto weatherIdxPtr = soa.GetIntData(IntIdx::weatherLookup).data();
 
             amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int i, RandomEngine const& engine) noexcept {
-                int unit = unit_arr(home_i_ptr[i], home_j_ptr[i], 0);
                 if (!inHospital(i, ptd) && random_travel_ptr[i] < 0 && air_travel_ptr[i] < 0) {
                     if (withdrawn_ptr[i] == 1) { return; }
+                    // home unit from the community index: with tract routing, the agent may be outside its home box
+                    const int community = static_cast<int>(domain.index(IntVect(AMREX_D_DECL(home_i_ptr[i], home_j_ptr[i], 0))));
+                    int unit = 0;
+                    for (int u_hi = nunit - 1; unit < u_hi;) {
+                        const int mid = (unit + u_hi + 1) / 2;
+                        if (start_ptr[mid] <= community) {
+                            unit = mid;
+                        } else {
+                            u_hi = mid - 1;
+                        }
+                    }
                     if (amrex::Random(engine) < air_travel_prob_ptr[unit]) {
                         ParticleType& p = pstruct[i];
                         p.pos(0) = trav_i_ptr[i];
