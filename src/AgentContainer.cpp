@@ -6,7 +6,6 @@
 #include "AgentDefinitions.H"
 #include "HospitalData.H"
 #include "NAICS.H"
-#include "UrbanPopAgentStruct.H"
 
 // repeat macro for repeating identical tokens
 #define REPEAT_0(x)
@@ -111,9 +110,8 @@ AgentContainer::AgentContainer (const amrex::Geometry& a_geom,                  
     if (m_model_medical_workers) {
         for (int k = 0; k < UrbanPop::NAICS_COUNT; ++k) {
             AMREX_ALWAYS_ASSERT_WITH_MESSAGE(NAICSCodes::isHealthCare(k) == (UrbanPop::naics_descriptions[k].rfind("62", 0) == 0),
-                                             "NAICS.H health-care indices do not match UrbanPop::naics_descriptions");
+                                             "UrbanPop's NAICS codes 62* are not exactly 621-6244");
         }
-        AMREX_ALWAYS_ASSERT(UrbanPop::naics_descriptions[NAICSCodes::hospitals] == "622");
     }
     pp.query("shelter_compliance", m_shelter_compliance);
     queryGpuArray<int, SchoolType::total>(pp, "student_teacher_ratio", m_student_teacher_ratio);

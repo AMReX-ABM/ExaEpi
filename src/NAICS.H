@@ -11,19 +11,17 @@
 #include <AMReX_Extension.H>
 #include <AMReX_GpuQualifiers.H>
 
+#include "UrbanPopData.H"
+
 namespace NAICSCodes {
 /*! index of census workers */
 constexpr int census_worker = 0;
 /*! index of 622 (hospitals), the code of census medical workers */
-constexpr int hospitals = 210;
-/*! index of 621, the first code of health care and social assistance */
-constexpr int health_care_first = 202;
-/*! index of 6244, the last code of health care and social assistance */
-constexpr int health_care_last = 217;
+constexpr int hospitals = UrbanPop::NAICS::_622;
 
-/*! \brief Whether a NAICS index is in health care and social assistance (the medical workers of agent.model_medical_workers) */
+/*! \brief Whether a NAICS index is health care, 621-6244 (the medical workers of agent.model_medical_workers) */
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 bool isHealthCare (const int a_naics) noexcept {
-    return (a_naics >= health_care_first) && (a_naics <= health_care_last);
+    return (a_naics >= UrbanPop::NAICS::_621) && (a_naics <= UrbanPop::NAICS::_6244);
 }
 } // namespace NAICSCodes
