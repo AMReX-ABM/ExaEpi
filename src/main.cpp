@@ -327,41 +327,45 @@ void runAgent () {
     if (params.restart_chkfile != "") {
         for (int d = 0; d < params.num_diseases; d++) {
             if (ParallelDescriptor::IOProcessor()) {
+                // output file, and the medical-workers file when the model is on, cut back to the restart day
+                std::vector<std::string> day_files{output_filename[d]};
+                if (pc.modelMedicalWorkers()) { day_files.push_back(medworker_filename[d]); }
+                for (const auto& fname : day_files) {
+                    if (amrex::FileExists(fname)) {
+                        std::string newoldname(fname + ".old." + amrex::UniqueString());
+                        amrex::Print() << fname << " exists.  Renaming to:  " << newoldname << '\n';
+                        std::filesystem::copy(fname, newoldname);
+                    }
 
-                if (amrex::FileExists(output_filename[d])) {
-                    std::string newoldname(output_filename[d] + ".old." + amrex::UniqueString());
-                    amrex::Print() << output_filename[d] << " exists.  Renaming to:  " << newoldname << '\n';
-                    std::filesystem::copy(output_filename[d], newoldname);
+                    std::ifstream inFile;
+                    inFile.open(fname.c_str(), std::ios::in);
+
+                    if (!inFile.good()) { amrex::FileOpenFailed(fname); }
+
+                    std::vector<std::string> lines;
+                    std::string line;
+                    while (std::getline(inFile, line)) {
+                        lines.push_back(line);
+                    }
+                    inFile.close();
+
+                    AMREX_ALWAYS_ASSERT(std::size_t(start_day + 1) <= lines.size());
+                    lines.erase(lines.begin() + start_day + 1, lines.end());
+
+                    std::ofstream outFile;
+                    outFile.open(fname.c_str(), std::ios::out | std::ios::trunc);
+
+                    if (!outFile.good()) { amrex::FileOpenFailed(fname); }
+                    for (auto li : lines) {
+                        outFile << li << "\n";
+                    }
+
+                    outFile.flush();
+
+                    outFile.close();
+
+                    if (!outFile.good()) { amrex::Abort("problem writing output file"); }
                 }
-
-                std::ifstream inFile;
-                inFile.open(output_filename[d].c_str(), std::ios::in);
-
-                if (!inFile.good()) { amrex::FileOpenFailed(output_filename[d]); }
-
-                std::vector<std::string> lines;
-                std::string line;
-                while (std::getline(inFile, line)) {
-                    lines.push_back(line);
-                }
-                inFile.close();
-
-                AMREX_ALWAYS_ASSERT(std::size_t(start_day + 1) <= lines.size());
-                lines.erase(lines.begin() + start_day + 1, lines.end());
-
-                std::ofstream outFile;
-                outFile.open(output_filename[d].c_str(), std::ios::out | std::ios::trunc);
-
-                if (!outFile.good()) { amrex::FileOpenFailed(output_filename[d]); }
-                for (auto li : lines) {
-                    outFile << li << "\n";
-                }
-
-                outFile.flush();
-
-                outFile.close();
-
-                if (!outFile.good()) { amrex::Abort("problem writing output file"); }
             }
         }
     }
