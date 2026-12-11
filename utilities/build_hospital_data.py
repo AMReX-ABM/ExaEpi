@@ -109,6 +109,7 @@ def _norm(colnames):
 
 
 def state_fips(state):
+    """Return the 2-digit state FIPS for a postal code or FIPS string, or "" for US (all states)."""
     s = state.strip().upper()
     if s == "US":
         return ""  # all states (no state filter)
@@ -356,6 +357,7 @@ def write_dat(path, records, level, args):
 
 
 def main(argv=None):
+    """Parse the command line, build the county- or tract-level records, and write the .dat file."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--state", required=True, help="State postal code (e.g. CA) or 2-digit FIPS")
     p.add_argument("--year", required=True, help="Dataset vintage year (tags the output)")
@@ -376,6 +378,7 @@ def main(argv=None):
     sfips = state_fips(args.state)
 
     def county_int(fips5):
+        """Return a 5-digit county FIPS string as an int."""
         return int(fips5)  # 5-digit county FIPS -> int (drops leading zero), matches ExaEpi
 
     # Tract level: place hospitals from geocoded facility points (HHS by default, or HIFLD).

@@ -24,21 +24,24 @@ AMREX_ENUM(TreatmentScoreType, minimum, cumulative);
 /*! Shape of the score degradation above capacity (hospital_model.score_shape) */
 AMREX_ENUM(TreatmentScoreShape, logistic, linear, saturating);
 
+/*! \brief Components of the hospital data MultiFab of each community */
 struct HospMod {
     enum {
-        score = 0,     // hospital score (treatment quality)
-        capacity,      // patient capacity (staffed beds, scaled by workforce availability)
-        load,          // hospital load (total patients / capacity)
-        n_patients,    // number of patients
-        n_avail_mw,    // number of currently-available frontline medical workers
-        n_baseline_mw, // frontline medical workforce at full strength (fixed at init)
-        bed_supply,    // staffed-bed supply at full strength (fixed at init)
-        ncomps
+        score = 0,     /*!< hospital score (treatment quality) */
+        capacity,      /*!< patient capacity (staffed beds, scaled by workforce availability) */
+        load,          /*!< hospital load (total patients / capacity) */
+        n_patients,    /*!< number of patients */
+        n_avail_mw,    /*!< number of currently-available frontline medical workers */
+        n_baseline_mw, /*!< frontline medical workforce at full strength (fixed at the first updateCapacities) */
+        bed_supply,    /*!< staffed-bed supply at full strength (fixed at init) */
+        ncomps         /*!< number of components */
     };
 };
 
+/*! \brief Medical workers in a hospital: health-care workers in a workgroup, not hospitalized, withdrawn or traveling */
 template <typename PTDType>
 struct HospWorkerCandidate {
+    /*! \brief Whether agent idx is a medical worker that interacts in a hospital */
     AMREX_GPU_HOST_DEVICE
     bool operator()(const int idx, const PTDType& ptd) const noexcept {
         return !inHospital(idx, ptd) && ptd.m_idata[IntIdx::work_i][idx] >= 0 && ptd.m_idata[IntIdx::workgroup][idx] > 0 &&
@@ -47,14 +50,18 @@ struct HospWorkerCandidate {
     }
 };
 
+/*! \brief Patients: agents in a hospital */
 template <typename PTDType>
 struct HospPatientCandidate {
+    /*! \brief Whether agent idx is in a hospital */
     AMREX_GPU_HOST_DEVICE
     bool operator()(const int idx, const PTDType& ptd) const noexcept { return inHospital(idx, ptd); }
 };
 
+/*! \brief Agents that interact in a hospital: medical workers and patients */
 template <typename PTDType>
 struct HospAgentCandidate {
+    /*! \brief Whether agent idx is a medical worker or a patient that interacts in a hospital */
     AMREX_GPU_HOST_DEVICE
     bool operator()(const int idx, const PTDType& ptd) const noexcept {
         HospWorkerCandidate<PTDType> isMW;
@@ -67,6 +74,7 @@ struct HospAgentCandidate {
 /*! \brief One-on-one interaction between an infectious and a susceptible agent in a hospital */
 template <typename PTDType>
 struct BinaryInteractionHospAgents {
+    /*! \brief Transmission probability by the roles (medical worker, patient) of the two agents; 0 for other pairs */
     AMREX_GPU_HOST_DEVICE
     ParticleReal operator()(const int infectious_i, const int susceptible_i, const PTDType& a_ptd,
                             const DiseaseParm* const a_lparm, const Real a_hosp_scale) const noexcept {
@@ -156,7 +164,7 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
     /*! \brief Interactions between agents in hospital */
     void fastInteractHospital(PCType&);
 
-    /*! \brief Allocate hospital score multifab */
+    /*! \brief Set the hospital data MultiFab: score 1, other components 0 */
     void initHospitalScoreMF (MultiFab* const a_data) {
         AMREX_ASSERT(a_data != nullptr);
         m_data = a_data;
@@ -167,10 +175,10 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
     /*! \brief staffed beds per 1000 population at full workforce strength */
     Real bedsPerThousand () const { return m_beds_per_1000; }
 
-    /*! \brief whether to set the bed supply from real HHS county data */
+    /*! \brief whether to set the bed supply from HHS data */
     bool useHHSData () const { return m_use_hhs_data; }
 
-    /*! \brief path to the per-county hospital bed-supply data file */
+    /*! \brief path to the hospital bed-supply data file (per tract or per county) */
     const std::string& hospitalDataFile () const { return m_hospital_data_file; }
 
     /*! \brief Update patient capacity of hospitals in each community */
@@ -195,7 +203,7 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
     /*! Whether to set the per-community bed supply from HHS data */
     bool m_use_hhs_data = false;
 
-    /*! Path to the per-county hospital bed-supply data file (census initialization only). */
+    /*! Path to the hospital bed-supply data file, per tract or per county (census initialization only). */
     std::string m_hospital_data_file;
 
     /*! Whether the full-strength workforce has been recorded (first call to updateCapacities) */
@@ -248,7 +256,7 @@ class HospitalModel : public InteractionModel<PCType, PTDType, PType> {
 template <typename PCType, typename PTDType, typename PType>
 void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!< Agent container */
                                                          MFPtrVec& a_dstats, /*!< disease stats */
-                                                         const int a_iter) {
+                                                         const int a_iter /*!< Day/iteration */) {
     BL_PROFILE("HospitalModel::treatAgents");
     int n_disease = a_agents.numDiseases();
     const bool model_mw = m_model_medical_workers;
@@ -527,7 +535,7 @@ void HospitalModel<PCType, PTDType, PType>::treatAgents (PCType& a_agents,   /*!
     }
 }
 
-/*! Interaction between medical workers at a hospital */
+/*! Interactions of medical workers and patients at a hospital */
 template <typename PCType, typename PTDType, typename PType>
 void HospitalModel<PCType, PTDType, PType>::fastInteractHospital (PCType& a_agents /*!< Agent container */) {
     BL_PROFILE(__func__);
@@ -677,7 +685,7 @@ void HospitalModel<PCType, PTDType, PType>::fastInteractHospital (PCType& a_agen
 }
 
 /*! Updates the hospital capacities from the frontline medical-worker counts in each community
- *  (component 0: total, 1: available): capacity = bed_supply x (available / total)^capacity_exponent */
+ *  (component 0: total, 1: available): capacity = bed_supply x (available / baseline)^capacity_exponent */
 template <typename PCType, typename PTDType, typename PType>
 void HospitalModel<PCType, PTDType, PType>::updateCapacities (const MFPtr& a_num_medworkers /*!< frontline worker counts */) {
     BL_PROFILE("HospitalModel::updateCapacities");

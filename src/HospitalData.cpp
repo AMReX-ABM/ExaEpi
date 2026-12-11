@@ -611,7 +611,7 @@ bool AgentContainer::hospitalRouting () const {
     return m_hosp_obj && m_hosp_obj->tractRouting();
 }
 
-/*! Counts of medical workers (mw) and all other agents (ow) for disease a_d: {mw_total, mw_susceptible,
+/*! Counts of medical workers (mw) and other workers (ow) for disease a_d: {mw_total, mw_susceptible,
  *  mw_newly_infected, ow_total, ow_susceptible, ow_newly_infected, mw_dead, ow_dead (cumulative)} */
 std::array<Long, 8> AgentContainer::getMedicalWorkerCounts (const int a_d) {
     BL_PROFILE("AgentContainer::getMedicalWorkerCounts");

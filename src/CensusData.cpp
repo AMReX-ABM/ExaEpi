@@ -835,6 +835,7 @@ int CensusData::countWorkersByComm (AgentContainer& a_pc, Gpu::HostVector<int>& 
     return total;
 }
 
+/*! \brief Whether any of a_boxes contains a_iv */
 AMREX_GPU_HOST AMREX_FORCE_INLINE static bool boxesContainIV (const IntVect& a_iv, const Gpu::HostVector<Box>& a_boxes) {
     bool retval = false;
     for (size_t i = 0; i < a_boxes.size(); i++) {

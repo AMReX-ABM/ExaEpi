@@ -56,6 +56,7 @@ struct WorkCandidate {
     /*! Whether the medical-workers model is active (medical workers then interact in HospitalModel) */
     bool m_model_medical_workers = false;
 
+    /*! \brief Constructor; medical workers are not candidates when a_model_medical_workers is true */
     AMREX_GPU_HOST_DEVICE
     WorkCandidate (bool a_model_medical_workers = false) : m_model_medical_workers(a_model_medical_workers) {}
 

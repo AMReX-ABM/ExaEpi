@@ -92,7 +92,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     std::array<amrex::Long, AgeGroups::total> getNewStatusByAge(const int a_d, const int output_status);
 
-    /*! \brief Counts of medical workers and of other agents for disease a_d: total, susceptible, newly
+    /*! \brief Counts of medical workers and of other workers for disease a_d: total, susceptible, newly
      *  infected (each for both groups), then cumulative deaths of both groups. Defined in HospitalData.cpp. */
     std::array<amrex::Long, 8> getMedicalWorkerCounts(const int a_d);
 
@@ -199,6 +199,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
     DiseaseStatus<PCType, PTileType, PTDType, PType> m_disease_status;
 
     Array<int, IntIdx::nattribs> max_attribute_values;
+    /*! Maximum NAICS index of the agents that interact at work (cached by getMaxWorkNAICS; -1 until computed) */
     int m_max_work_naics = -1;
 
     /*! Whether the medical-workers model is active */

@@ -41,10 +41,15 @@ struct CensusData {
 
     void readWorkerflow(AgentContainer& pc, const std::string& workerflow_filename, const int workgroup_size);
 
+    /*! \brief Assign working-age census workers as teachers, with school workgroups, in their work community */
     void assignTeachersAndWorkgroup(AgentContainer& pc);
+    /*! \brief Assign the fraction agent.med_workers_proportion of the workers of each work community as medical workers */
     void assignMedicalWorkers(AgentContainer& pc);
 
+    /*! \brief Count the workers (of NAICS index a_naics if non-negative) of each work community into a_array; return the total */
     int countWorkersByComm(AgentContainer& pc, Gpu::HostVector<int>& a_array, const int a_naics = -1);
+    /*! \brief Assign census workers as medical workers up to the per-community counts in a_array (decremented), among
+     *  workers whose work community is on this rank (a_local) or on another rank; return the number assigned */
     int setAsMedicalWorkers(AgentContainer& pc, Gpu::HostVector<int>& a_array, bool a_local);
 };
 

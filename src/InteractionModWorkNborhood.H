@@ -50,11 +50,13 @@ struct BinaryInteractionWorkNborhood {
 };
 #endif
 
+/*! \brief Agents that interact in the neighborhood/community of their work location */
 template <typename PTDType>
 struct WorkNborhoodCandidate {
     /*! Whether the medical-workers model is active (medical workers then interact in HospitalModel) */
     bool m_model_medical_workers = false;
 
+    /*! \brief Constructor; medical workers are not candidates when a_model_medical_workers is true */
     AMREX_GPU_HOST_DEVICE
     WorkNborhoodCandidate (bool a_model_medical_workers = false) : m_model_medical_workers(a_model_medical_workers) {}
 
@@ -70,7 +72,7 @@ struct WorkNborhoodCandidate {
 template <typename PCType, typename PTDType, typename PType>
 class InteractionModWorkNborhood : public InteractionModel<PCType, PTDType, PType> {
   public:
-    /*! \brief null constructor */
+    /*! \brief constructor */
     InteractionModWorkNborhood (bool _fast_bin, bool a_model_medical_workers = false)
         : InteractionModel<PCType, PTDType, PType>(_fast_bin), m_model_medical_workers(a_model_medical_workers) {}
 

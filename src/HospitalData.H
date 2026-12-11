@@ -22,6 +22,7 @@ struct DemographicData;
 /*! \brief Bed-supply and patient-routing data for the medical-workers / hospital-capacity model. */
 class HospitalData {
   public:
+    /*! \brief Default constructor */
     HospitalData() = default;
 
     /*! \brief Destructor */
@@ -53,13 +54,14 @@ class HospitalData {
     /*! Hospital of each community: cell i, j and the hospital index (-1 for none) */
     amrex::iMultiFab m_assignment;
 
+    /*! Whether hospitalized agents are routed to hospitals (tract-level data) */
     bool m_tract_routing = false;
 
     /*! Whether to transfer just-admitted patients of over-capacity hospitals within the county */
     bool m_patient_transfer = false;
 
     /*! Hospital tables, identical on every rank; a hospital is a tract with beds */
-    int m_nhosp = 0;
+    int m_nhosp = 0;                              /*!< number of hospitals */
     amrex::Gpu::DeviceVector<int> m_hosp_i_d;     /*!< hospital cell i, per hospital */
     amrex::Gpu::DeviceVector<int> m_hosp_j_d;     /*!< hospital cell j, per hospital */
     std::vector<int> m_hosp_i_h, m_hosp_j_h;      /*!< host copies of the hospital cells */
@@ -70,11 +72,11 @@ class HospitalData {
 
     /*! Per-hospital routing target cell for the current day (filled by computeTransferTargets). */
     amrex::Gpu::DeviceVector<int> m_transfer_i_d;
-    amrex::Gpu::DeviceVector<int> m_transfer_j_d;
+    amrex::Gpu::DeviceVector<int> m_transfer_j_d; /*!< routing target cell j, per hospital */
 
     /*! Transfer log (hospital_model.transfer_output_file) */
     bool m_write_transfers = false;
-    std::string m_transfer_file;
+    std::string m_transfer_file;                      /*!< transfer log file name */
     std::vector<int> m_transfer_target;               /*!< per-hospital routing target index, current day */
     amrex::Gpu::DeviceVector<int> m_transfer_count_d; /*!< per-source-hospital transfer count, current day */
 };
