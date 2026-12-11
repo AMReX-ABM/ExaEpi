@@ -155,7 +155,7 @@ disease.xmit_school_c2a = 0 0.0315 0.0315 0.0375 0.0435 0.15
 disease.xmit_wwork = 0.0575
 # Transmission probabilities in hospitals, used only with agent.model_medical_workers: disease.xmit_hosp_d2d (worker to
 # worker), disease.xmit_hosp_p2d (patient to worker), disease.xmit_hosp_d2p (worker to patient) and disease.xmit_hosp_p2p
-# (patient to patient). Their defaults are 0.1, 0.1, 0.1 and 0.3 times disease.xmit_work.
+# (patient to patient). Their defaults are 0.00575, 0.00575, 0.00575 and 0.01725.
 
 # Probability of hospitalization when disease symptoms first appear, for age groups 0-4, 5-17, 18-29, 30-49, 50-64, 64+
 disease.CHR = 0.0104 0.0104 0.070 0.28 0.28 1.0

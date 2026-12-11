@@ -220,9 +220,8 @@ The following inputs specify the disease parameters:
 * ``disease.xmit_hosp_d2p`` (`float`, default ``0.00575``)
     Transmission probability from a medical worker to a patient in the same hospital.
 * ``disease.xmit_hosp_p2p`` (`float`, default ``0.01725``)
-    Transmission probability between patients in the same hospital. The four defaults are 0.1, 0.1,
-    0.1 and 0.3 times the default ``disease.xmit_work``; they do not change with ``disease.xmit_work``
-    or ``disease.p_trans``. Used only with ``agent.model_medical_workers = true``.
+    Transmission probability between patients in the same hospital. These four probabilities are not
+    multiplied by ``disease.p_trans``. Used only with ``agent.model_medical_workers = true``.
 * ``disease.xmit_comm`` (`list of float`, default ``0.000018125 0.000054375 0.000145 0.000145 0.000145 0.0002175``)
     Transmission probabilities at the community level, for both work and home locations,
     given the age group of the susceptible agent (0-4, 5-17, 18-29, 30-49, 50-64).
