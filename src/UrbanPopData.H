@@ -15,6 +15,14 @@
 #include "UrbanPopAgentStruct.H"
 #include "Utils.H"
 
+namespace UrbanPop {
+/*! \brief Whether a NAICS index is health care, 621-6244 (the medical workers of agent.model_medical_workers) */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool isHealthCare (const int a_naics) noexcept {
+    return (a_naics >= NAICS::_621) && (a_naics <= NAICS::_6244);
+}
+} // namespace UrbanPop
+
 class AgentContainer;
 
 struct AgentExtras {

@@ -4,6 +4,8 @@
 
 #include "AgentContainer.H"
 #include "AgentDefinitions.H"
+#include "HospitalData.H"
+#include "UrbanPopData.H"
 
 // repeat macro for repeating identical tokens
 #define REPEAT_0(x)
@@ -103,6 +105,14 @@ AgentContainer::AgentContainer (const amrex::Geometry& a_geom,                  
 
     amrex::ParmParse pp("agent");
 
+    pp.query("model_medical_workers", m_model_medical_workers);
+    pp.query("med_workers_proportion", m_med_workers_prop);
+    if (m_model_medical_workers) {
+        for (int k = 0; k < UrbanPop::NAICS_COUNT; ++k) {
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(UrbanPop::isHealthCare(k) == (UrbanPop::naics_descriptions[k].rfind("62", 0) == 0),
+                                             "UrbanPop's NAICS codes 62* are not exactly 621-6244");
+        }
+    }
     pp.query("shelter_compliance", m_shelter_compliance);
     queryGpuArray<int, SchoolType::total>(pp, "student_teacher_ratio", m_student_teacher_ratio);
 
@@ -116,12 +126,17 @@ AgentContainer::AgentContainer (const amrex::Geometry& a_geom,                  
         /* Create the interaction model objects and push to container */
         m_interactions.clear();
         m_interactions[InteractionNames::home] = new InteractionModHome<PCType, PTDType, PType>(fast);
-        m_interactions[InteractionNames::work] = new InteractionModWork<PCType, PTDType, PType>(fast);
+        m_interactions[InteractionNames::work] = new InteractionModWork<PCType, PTDType, PType>(fast, m_model_medical_workers);
         m_interactions[InteractionNames::school] = new InteractionModSchool<PCType, PTDType, PType>(fast);
         m_interactions[InteractionNames::home_nborhood] = new InteractionModHomeNborhood<PCType, PTDType, PType>(fast);
-        m_interactions[InteractionNames::work_nborhood] = new InteractionModWorkNborhood<PCType, PTDType, PType>(fast);
+        m_interactions[InteractionNames::work_nborhood] =
+                new InteractionModWorkNborhood<PCType, PTDType, PType>(fast, m_model_medical_workers);
 
-        m_hospital = std::make_unique<HospitalModel<PCType, PTDType, PType>>(fast);
+        m_hospital = std::make_unique<HospitalModel<PCType, PTDType, PType>>(fast, "hospital_model", m_model_medical_workers);
+        m_hosp_data.define(a_ba, a_dmap, HospMod::ncomps, 0);
+        m_hospital->initHospitalScoreMF(&m_hosp_data);
+        // frontline medical workers in each community: total (0) and available (1)
+        m_num_medworkers = std::make_unique<MultiFab>(a_ba, a_dmap, 2, 0);
     }
 
     m_h_parm.resize(m_num_diseases);
@@ -317,15 +332,17 @@ void AgentContainer::moveRandomTravel (const amrex::Real random_travel_prob) {
 /*! \brief Select agents to travel by air
 
 */
-void AgentContainer::moveAirTravel (const iMultiFab& unit_mf, AirTravelFlow& air, DemographicData& demo) {
+void AgentContainer::moveAirTravel (AirTravelFlow& air, DemographicData& demo) {
     BL_PROFILE("AgentContainer::moveAirTravel");
     for (int lev = 0; lev <= finestLevel(); ++lev) {
         auto& plev = GetParticles(lev);
+        const Box domain = Geom(lev).Domain();
+        const auto start_ptr = demo.Start_d.data();
+        const int nunit = demo.Nunit;
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
         for (MFIter mfi = MakeMFIter(lev); mfi.isValid(); ++mfi) {
-            const auto unit_arr = unit_mf[mfi].array();
             auto& ptile = plev[{mfi.index(), mfi.LocalTileIndex()}];
             const auto& ptd = ptile.getParticleTileData();
             auto& aos = ptile.GetArrayOfStructs();
@@ -343,9 +360,11 @@ void AgentContainer::moveAirTravel (const iMultiFab& unit_mf, AirTravelFlow& air
             auto weatherIdxPtr = soa.GetIntData(IntIdx::weatherLookup).data();
 
             amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int i, RandomEngine const& engine) noexcept {
-                int unit = unit_arr(home_i_ptr[i], home_j_ptr[i], 0);
                 if (!inHospital(i, ptd) && random_travel_ptr[i] < 0 && air_travel_ptr[i] < 0) {
                     if (withdrawn_ptr[i] == 1) { return; }
+                    // home unit from the community index: with tract routing, the agent may be outside its home box
+                    const int community = static_cast<int>(domain.index(IntVect(AMREX_D_DECL(home_i_ptr[i], home_j_ptr[i], 0))));
+                    const int unit = unitOfCommunity(community, start_ptr, nunit);
                     if (amrex::Random(engine) < air_travel_prob_ptr[unit]) {
                         ParticleType& p = pstruct[i];
                         p.pos(0) = trav_i_ptr[i];
@@ -535,12 +554,15 @@ void AgentContainer::returnAirTravel () {
     AMREX_ALWAYS_ASSERT(OK());
 }
 
-void AgentContainer::initializeWeatherIndex (const iMultiFab& unit_mf, ActiveWeather* activeWeatherdata) {
+void AgentContainer::initializeWeatherIndex (const DemographicData& demo, ActiveWeather* activeWeatherdata) {
     BL_PROFILE("AgentContainer::initializeWeatherIndex");
     awd = activeWeatherdata;
 
     for (int lev = 0; lev <= finestLevel(); ++lev) {
         auto& plev = GetParticles(lev);
+        const Box domain = Geom(lev).Domain();
+        const auto start_ptr = demo.Start_d.data();
+        const int nunit = demo.Nunit;
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
@@ -549,7 +571,6 @@ void AgentContainer::initializeWeatherIndex (const iMultiFab& unit_mf, ActiveWea
             auto& aos = ptile.GetArrayOfStructs();
             const size_t np = aos.numParticles();
             auto& soa = ptile.GetStructOfArrays();
-            const auto unit_arr = unit_mf[mfi].array();
             auto home_i_ptr = soa.GetIntData(IntIdx::home_i).data();
             auto home_j_ptr = soa.GetIntData(IntIdx::home_j).data();
             auto unitVec = awd->unitVec.data();
@@ -557,7 +578,9 @@ void AgentContainer::initializeWeatherIndex (const iMultiFab& unit_mf, ActiveWea
             auto weatherIdxPtr = soa.GetIntData(IntIdx::weatherLookup).data();
 
             amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int i, RandomEngine const& engine) noexcept {
-                int unit = unit_arr(home_i_ptr[i], home_j_ptr[i], 0);
+                // home unit from the community index: after a restart with tract routing, patients are outside their home box
+                const int community = static_cast<int>(domain.index(IntVect(AMREX_D_DECL(home_i_ptr[i], home_j_ptr[i], 0))));
+                const int unit = unitOfCommunity(community, start_ptr, nunit);
                 int lunit = 0;
                 bool found = false;
                 for (; lunit < nUnits; lunit++) {
@@ -657,11 +680,14 @@ void AgentContainer::advanceWeatherIndex () {
 }
 
 /*! \brief Updates disease status of each agent */
-void AgentContainer::updateStatus (MFPtrVec& a_disease_stats /*!< Community-wise disease stats tracker */) {
+void AgentContainer::updateStatus (MFPtrVec& a_disease_stats, /*!< Community-wise disease stats tracker */
+                                   const int a_iter /*!< iteration/day */) {
     BL_PROFILE("AgentContainer::updateStatus");
 
     m_disease_status.updateAgents(*this, a_disease_stats);
-    m_hospital->treatAgents(*this, a_disease_stats);
+
+    // send hospitalized agents to their hospital (tract-level routing only)
+    rerouteHospitalizedToHospital(a_iter);
 
     // move hospitalized agents to their hospital location
     for (int lev = 0; lev <= finestLevel(); ++lev) {
@@ -693,6 +719,12 @@ void AgentContainer::updateStatus (MFPtrVec& a_disease_stats /*!< Community-wise
             });
         }
     }
+    if (hospitalRouting()) {
+        Redistribute();
+        AMREX_ASSERT(OK());
+    }
+
+    m_hospital->treatAgents(*this, a_disease_stats, a_iter);
 }
 
 /*! \brief Start shelter-in-place */
@@ -700,6 +732,7 @@ void AgentContainer::shelterStart () {
     BL_PROFILE("AgentContainer::shelterStart");
 
     amrex::Print() << "Starting shelter in place order \n";
+    m_shelter_active = true;
 
     for (int lev = 0; lev <= finestLevel(); ++lev) {
         auto& plev = GetParticles(lev);
@@ -716,9 +749,13 @@ void AgentContainer::shelterStart () {
             if (np == 0) { continue; }
 
             auto withdrawn_ptr = soa.GetIntData(IntIdx::withdrawn).data();
+            auto naics_ptr = soa.GetIntData(IntIdx::naics).data();
 
             auto shelter_compliance = m_shelter_compliance;
+            const bool model_mw = m_model_medical_workers;
             amrex::ParallelForRNG(np, [=] AMREX_GPU_DEVICE (int i, amrex::RandomEngine const& engine) noexcept {
+                // medical workers stay on duty under a shelter-in-place order (they still withdraw when symptomatic)
+                if (model_mw && UrbanPop::isHealthCare(naics_ptr[i])) { return; }
                 if (amrex::Random(engine) < shelter_compliance) { withdrawn_ptr[i] = 1; }
             });
         }
@@ -730,6 +767,7 @@ void AgentContainer::shelterStop () {
     BL_PROFILE("AgentContainer::shelterStop");
 
     amrex::Print() << "Stopping shelter in place order \n";
+    m_shelter_active = false;
 
     for (int lev = 0; lev <= finestLevel(); ++lev) {
         auto& plev = GetParticles(lev);
@@ -867,7 +905,15 @@ void AgentContainer::infectAgents (MFPtrVec& a_disease_stats /*!< Community-wise
                             setInfected(&(status_ptr[i]), &(symptomatic_ptr[i]), &(counter_ptr[i]), &(latent_period_ptr[i]),
                                         &(infectious_period_ptr[i]), &(incubation_period_ptr[i]), &(hospital_delay_ptr[i]),
                                         &(hospital_random_ptr[i]), engine, lparm);
-                            Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::new_cases), 1.0_rt);
+                            // deposit at the agent's current cell: its hospital cell when hospitalized
+                            const bool in_hosp = inHospital(i, ptd);
+                            const int dep_i = in_hosp ? ptd.m_idata[IntIdx::hosp_i][i] : home_i_ptr[i];
+                            const int dep_j = in_hosp ? ptd.m_idata[IntIdx::hosp_j][i] : home_j_ptr[i];
+                            Gpu::Atomic::AddNoRet(&ds_arr(dep_i, dep_j, 0, DiseaseStats::new_cases), 1.0_rt);
+                            // an infection of a hospitalized agent is hospital-acquired
+                            if (in_hosp) {
+                                Gpu::Atomic::AddNoRet(&ds_arr(dep_i, dep_j, 0, DiseaseStats::hospital_acquired), 1.0_rt);
+                            }
 
                             return;
                         }
@@ -1051,6 +1097,59 @@ int AgentContainer::getMaxGroup (const int group_idx) {
     return max_attribute_values[group_idx];
 }
 
+int AgentContainer::getMaxWorkNAICS () {
+    BL_PROFILE("getMaxWorkNAICS");
+    if (m_max_work_naics == -1) {
+        const bool model_mw = m_model_medical_workers;
+        ReduceOps<ReduceOpMax> reduce_ops;
+        auto r = ParticleReduce<ReduceData<int>>(
+                *this,
+                [=] AMREX_GPU_DEVICE (const AgentContainer::ParticleTileType::ConstParticleTileDataType& ptd,
+                                     const int i) noexcept -> GpuTuple<int> {
+                    const int naics = ptd.m_idata[IntIdx::naics][i];
+                    return {(model_mw && UrbanPop::isHealthCare(naics)) ? -1 : naics};
+                },
+                reduce_ops);
+        m_max_work_naics = amrex::get<0>(r);
+    }
+    return m_max_work_naics;
+}
+
+/*! Counts the total and available frontline medical workers in each community and updates the hospital
+ *  capacities. Called when the agents are at work. */
+void AgentContainer::updateHospitalCapacities () {
+    BL_PROFILE("AgentContainer::updateHospitalCapacities");
+    const int lev = 0;
+    AMREX_ASSERT(OK());
+    AMREX_ASSERT(numParticlesOutOfRange(*this, 0) == 0);
+
+    const auto& geom = Geom(lev);
+    const auto plo = geom.ProbLoArray();
+    const auto dxi = geom.InvCellSizeArray();
+    const auto domain = geom.Domain();
+    auto& mf = *m_num_medworkers;
+
+    mf.setVal(0.0);
+    ParticleToMesh(
+            *this, mf, lev,
+            [=] AMREX_GPU_DEVICE (const AgentContainer::ParticleTileType::ConstParticleTileDataType& ptd, int i,
+                                 Array4<Real> const& mf_arr) {
+                auto p = ptd.m_aos[i];
+                auto iv = getParticleCell(p, plo, dxi, domain);
+
+                if (UrbanPop::isHealthCare(ptd.m_idata[IntIdx::naics][i])) {
+                    Gpu::Atomic::AddNoRet(&mf_arr(iv, 0), 1.0_rt);
+                    if ((!ptd.m_idata[IntIdx::withdrawn][i]) && (!inHospital(i, ptd)) &&
+                        (ptd.m_runtime_idata[i0(0) + IntIdxDisease::status][i] != Status::dead)) {
+                        Gpu::Atomic::AddNoRet(&mf_arr(iv, 1), 1.0_rt);
+                    }
+                }
+            },
+            false);
+
+    m_hospital->updateCapacities(m_num_medworkers);
+}
+
 /*! \brief Interaction and movement of agents during morning commute
  *
  * + Move agents to work
@@ -1084,6 +1183,7 @@ void AgentContainer::eveningCommute (MultiFab& /*a_mask_behavior*/ /*!< Masking 
 /*! \brief Interaction of agents during day time - work and school */
 void AgentContainer::interactDay (MultiFab& a_mask_behavior /*!< Masking behavior */) {
     BL_PROFILE("AgentContainer::interactDay");
+    if (m_model_medical_workers) { updateHospitalCapacities(); }
     if (haveInteractionModel(ExaEpi::InteractionNames::work)) {
         m_interactions[ExaEpi::InteractionNames::work]->interactAgents(*this, a_mask_behavior);
     }
@@ -1093,7 +1193,7 @@ void AgentContainer::interactDay (MultiFab& a_mask_behavior /*!< Masking behavio
     if (haveInteractionModel(ExaEpi::InteractionNames::work_nborhood)) {
         m_interactions[ExaEpi::InteractionNames::work_nborhood]->interactAgents(*this, a_mask_behavior);
     }
-    m_hospital->interactAgents(*this, a_mask_behavior);
+    if (m_model_medical_workers) { m_hospital->interactAgents(*this, a_mask_behavior); }
 }
 
 /*! \brief Interaction of agents during evening (after work) - social stuff */
@@ -1151,6 +1251,29 @@ void AgentContainer::printStudentTeacherCounts () const {
                 << "  Total      " << total_educators << " " << total_students << " " << ((Real)total_students / total_educators)
                 << "\n";
     }
+}
+
+/*! Print the number of medical workers */
+void AgentContainer::printMedicalWorkerCounts () const {
+    ReduceOps<ReduceOpSum, ReduceOpSum> reduce_ops;
+    auto r = ParticleReduce<ReduceData<int, int>>(
+            *this,
+            [=] AMREX_GPU_DEVICE (const AgentContainer::ParticleTileType::ConstParticleTileDataType& ptd,
+                                 const int i) noexcept -> GpuTuple<int, int> {
+                int counts[2] = {0, 0};
+                int naics = ptd.m_idata[IntIdx::naics][i];
+                counts[0] = (UrbanPop::isHealthCare(naics) ? 1 : 0);
+                counts[1] = (naics < 0 ? 0 : 1);
+                return {counts[0], counts[1]};
+            },
+            reduce_ops);
+    std::array<Long, 2> counts = {amrex::get<0>(r), amrex::get<1>(r)};
+    ParallelDescriptor::ReduceLongSum(&counts[0], 2);
+
+    Print() << std::fixed << std::setprecision(1) << "Medical worker counts:\n"
+            << "  Total: " << counts[0] << "  (" << (((double)counts[0]) / ((double)counts[1]) * 100) << "% of total "
+            << counts[1] << " workers)"
+            << "\n";
 }
 
 void AgentContainer::printAgeGroupCounts () const {

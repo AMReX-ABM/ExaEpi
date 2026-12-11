@@ -7,6 +7,7 @@
 
 #include "AgentDefinitions.H"
 #include "InteractionModel.H"
+#include "UrbanPopData.H"
 
 using namespace amrex;
 
@@ -49,11 +50,21 @@ struct BinaryInteractionWorkNborhood {
 };
 #endif
 
+/*! \brief Agents that interact in the neighborhood/community of their work location */
 template <typename PTDType>
 struct WorkNborhoodCandidate {
+    /*! Whether the medical-workers model is active (medical workers then interact in HospitalModel) */
+    bool m_model_medical_workers = false;
+
+    /*! \brief Constructor; medical workers are not candidates when a_model_medical_workers is true */
+    AMREX_GPU_HOST_DEVICE
+    WorkNborhoodCandidate (bool a_model_medical_workers = false) : m_model_medical_workers(a_model_medical_workers) {}
+
     AMREX_GPU_HOST_DEVICE
     bool operator()(const int idx, const PTDType& ptd) const noexcept {
-        return !inHospital(idx, ptd) && !ptd.m_idata[IntIdx::withdrawn][idx] && ptd.m_idata[IntIdx::random_travel][idx] < 0;
+        return !inHospital(idx, ptd) && !ptd.m_idata[IntIdx::withdrawn][idx] &&
+               (!m_model_medical_workers || !UrbanPop::isHealthCare(ptd.m_idata[IntIdx::naics][idx])) &&
+               ptd.m_idata[IntIdx::random_travel][idx] < 0;
     }
 };
 
@@ -61,8 +72,9 @@ struct WorkNborhoodCandidate {
 template <typename PCType, typename PTDType, typename PType>
 class InteractionModWorkNborhood : public InteractionModel<PCType, PTDType, PType> {
   public:
-    /*! \brief null constructor */
-    InteractionModWorkNborhood (bool _fast_bin) : InteractionModel<PCType, PTDType, PType>(_fast_bin) {}
+    /*! \brief constructor */
+    InteractionModWorkNborhood (bool _fast_bin, bool a_model_medical_workers = false)
+        : InteractionModel<PCType, PTDType, PType>(_fast_bin), m_model_medical_workers(a_model_medical_workers) {}
 
     /*! \brief default destructor */
     virtual ~InteractionModWorkNborhood() = default;
@@ -74,11 +86,16 @@ class InteractionModWorkNborhood : public InteractionModel<PCType, PTDType, PTyp
 #else
         // passing -1 for the binning group indicates bin only by community (cell)
         interactAgentsImpl<InteractionModWorkNborhood<PCType, PTDType, PType>, PCType, PTDType, WorkNborhoodCandidate<PTDType>,
-                           BinaryInteractionWorkNborhood<PTDType>>(*this, agents, -1);
+                           BinaryInteractionWorkNborhood<PTDType>>(*this, agents, -1,
+                                                                   WorkNborhoodCandidate<PTDType>(m_model_medical_workers));
 #endif
     }
 
     void fastInteractWorkNborhood(PCType& agents);
+
+  protected:
+    /*! Whether the medical-workers model is active (excludes medical workers; see WorkNborhoodCandidate). */
+    bool m_model_medical_workers = false;
 };
 
 template <typename PCType, typename PTDType, typename PType>
@@ -86,7 +103,7 @@ void InteractionModWorkNborhood<PCType, PTDType, PType>::fastInteractWorkNborhoo
     BL_PROFILE(__func__);
     int n_disease = agents.numDiseases();
 
-    WorkNborhoodCandidate<PTDType> isCandidate;
+    WorkNborhoodCandidate<PTDType> isCandidate(m_model_medical_workers);
 
     // each thread needs its own vector
     Vector<Gpu::DeviceVector<int>> infected_community_d(OMP_MAX_THREADS);

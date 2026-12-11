@@ -62,6 +62,8 @@ Data is either written as an ``int`` or a ``real``.
 
     - ``infection_prob``: Probability that agent is infected at end of day.
 
+    - ``treatment_quality``: Treatment quality of a hospitalized agent: 1 at admission, then the minimum or the product of the daily hospital scores (``hospital_model.treatment_score_type``).
+
 Community data fields
 ---------------------
 All data is written as a real, although all data should be integers. If any community does not exist, its ``unit``, ``FIPS``, ``Tract``, and ``comm`` values will be -1, while all agent counts will be 0.
@@ -76,6 +78,8 @@ Note: this data is specific to the ``agent.ic_type="census"``.
 - ``immune``: Number of immune (recently recovered from disease) agents in community.
 
 - ``susceptible``: Number of susceptible (recovered from disease long enough ago to be able to be infected again) agents in community.
+
+- ``hospital_acquired``: Cumulative number of infections of hospitalized agents, at the hospital community.
 
 - ``unit``: Unit at cell.
 

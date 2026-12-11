@@ -5,6 +5,7 @@
 #define AGENT_CONTAINER_H_
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,8 @@
 #include "Utils.H"
 #include "WeatherData.H"
 
+class HospitalData;
+
 /*! \brief Derived class from ParticleContainer that defines agents and their functions */
 class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, IntIdx::nattribs> {
 
@@ -44,6 +47,9 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
                    const int& a_num_diseases, const std::vector<std::string>& a_disease_names, const bool fast,
                    const short a_ic_type);
 
+    /*! \brief Destructor (defined in HospitalData.cpp) */
+    ~AgentContainer();
+
     void morningCommute(amrex::MultiFab&);
 
     void eveningCommute(amrex::MultiFab&);
@@ -54,7 +60,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     void interactNight(amrex::MultiFab&);
 
-    void moveAirTravel(const amrex::iMultiFab& unit_mf, AirTravelFlow& air, DemographicData& demo);
+    void moveAirTravel(AirTravelFlow& air, DemographicData& demo);
 
     void setAirTravel(const iMultiFab& unit_mf, AirTravelFlow& air, DemographicData& demo);
 
@@ -66,7 +72,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     void returnAirTravel();
 
-    void updateStatus(MFPtrVec&);
+    void updateStatus(MFPtrVec&, int);
 
     void infectAgents(MFPtrVec&);
 
@@ -86,7 +92,14 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     std::array<amrex::Long, AgeGroups::total> getNewStatusByAge(const int a_d, const int output_status);
 
+    /*! \brief Counts of medical workers and of other workers for disease a_d: total, susceptible, newly
+     *  infected (each for both groups), then cumulative deaths of both groups. Defined in HospitalData.cpp. */
+    std::array<amrex::Long, 8> getMedicalWorkerCounts(const int a_d);
+
     int getMaxGroup(const int group_idx);
+
+    /*! \brief maximum NAICS index of the agents that interact at work */
+    int getMaxWorkNAICS();
 
     void moveAgentsToWork();
 
@@ -95,7 +108,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
     void setTileSize (IntVect newTileSize) { tile_size = newTileSize; }
 
     void setActiveWeatherWeek (int week) { activeWeatherWeek = week; }
-    void initializeWeatherIndex(const iMultiFab&, ActiveWeather*);
+    void initializeWeatherIndex(const DemographicData&, ActiveWeather*);
     void initializeWeatherIndex_UrbanPop(const iMultiFab&, ActiveWeather*);
     void advanceWeatherIndex();
 
@@ -113,7 +126,35 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     void printStudentTeacherCounts() const;
 
+    /*! \brief print the total number of medical workers */
+    void printMedicalWorkerCounts() const;
+
     void printAgeGroupCounts() const;
+
+    /*! \brief return the proportion of medical workers */
+    inline amrex::Real medicalWorkersProportion () const { return m_med_workers_prop; }
+
+    /*! \brief whether the medical-workers / hospital-capacity model is active */
+    inline bool modelMedicalWorkers () const { return m_model_medical_workers; }
+
+    /*! \brief whether a shelter-in-place order is currently in force */
+    inline bool shelterActive () const { return m_shelter_active; }
+
+    /*! \brief shelter-in-place compliance fraction */
+    inline amrex::Real shelterCompliance () const { return m_shelter_compliance; }
+
+    /*! \brief initialize the medical-workers model (bed supply of each community); call once before the
+     *  time loop. a_fips_mf and a_demo are needed for hospital_model.use_HHS_data (census). */
+    void initHospitalCapacityModel(const amrex::iMultiFab* a_fips_mf = nullptr, const DemographicData* a_demo = nullptr);
+
+    /*! \brief send hospitalized agents to their hospital, with hospital routing (defined in HospitalData.cpp) */
+    void rerouteHospitalizedToHospital(int a_iter);
+
+    /*! \brief whether hospitalized agents are routed to hospitals (defined in HospitalData.cpp) */
+    bool hospitalRouting() const;
+
+    /*! \brief update the hospital capacities in each community */
+    void updateHospitalCapacities();
 
     amrex::iMultiFab m_student_counts;
     /// Used only for Census data. A ratio for each school type: none, college, high, middle, elem, daycare
@@ -140,6 +181,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
   protected:
     amrex::Real m_shelter_compliance = 0.95_rt; /*!< Shelter-in-place compliance rate */
+    bool m_shelter_active = false;              /*!< Whether a shelter-in-place order is in force */
 
     std::vector<DiseaseParm*> m_h_parm;         /*!< Disease parameters */
     std::vector<DiseaseParm*> m_d_parm;         /*!< Disease parameters (GPU device) */
@@ -148,6 +190,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     std::map<ExaEpi::InteractionNames, IntModel*> m_interactions;      /*!< Map of interaction models */
     std::unique_ptr<HospitalModel<PCType, PTDType, PType>> m_hospital; /*!< hospital model */
+    amrex::MultiFab m_hosp_data;                                       /*!< Hospital data */
 
     /*! Flag to indicate if agents are at work */
     bool m_at_work;
@@ -156,6 +199,20 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
     DiseaseStatus<PCType, PTileType, PTDType, PType> m_disease_status;
 
     Array<int, IntIdx::nattribs> max_attribute_values;
+    /*! Maximum NAICS index of the agents that interact at work (cached by getMaxWorkNAICS; -1 until computed) */
+    int m_max_work_naics = -1;
+
+    /*! Whether the medical-workers model is active */
+    bool m_model_medical_workers = false;
+
+    /*! Proportion of workers who are medical workers (census initialization) */
+    amrex::Real m_med_workers_prop = 0.13_rt;
+
+    /*! Number of medical workers by community - total and active */
+    MFPtr m_num_medworkers;
+
+    /*! Bed supply and patient routing of the medical-workers model (null when the model is off) */
+    std::unique_ptr<HospitalData> m_hosp_obj;
 
     /*! \brief queries if a given interaction type (model) is available */
     inline bool haveInteractionModel (ExaEpi::InteractionNames a_mod_name) const {

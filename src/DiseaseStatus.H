@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "AgentDefinitions.H"
+#include "UrbanPopData.H"
 
 using namespace amrex;
 
@@ -66,7 +67,8 @@ class DiseaseStatus {
         age-group-wise probabilities to move agent to ICU and then to ventilator. Adjust timer
         accordingly.
       + Update the community-wise disease stats tracker MultiFab according to hospitalization/ICU/vent
-        status (using the agent's home community)
+        status (using the agent's home community; with tract-level hospital routing,
+        HospitalModel::treatAgents counts them at the hospital community instead)
       + Else (beyond 3 days), count down hospital timer if agent is hospitalized. At end of hospital
         stay, determine if agent is #Status dead or #Status::immune. For non-hospitalized agents,
         set them to #Status::immune after latent length + infection length days.
@@ -80,6 +82,10 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
                                                     MFPtrVec& a_stats /*!< MultiFab to store disease stats */) const {
     BL_PROFILE("DiseaseStatus::updateAgents");
     int n_disease = a_agents.numDiseases();
+    const bool shelter_active = a_agents.shelterActive();
+    const amrex::Real shelter_compliance = a_agents.shelterCompliance();
+    const bool model_mw = a_agents.modelMedicalWorkers();
+    const bool count_at_home = !a_agents.hospitalRouting();
 
     for (int lev = 0; lev <= a_agents.finestLevel(); ++lev) {
         auto& plev = a_agents.GetParticles(lev);
@@ -102,6 +108,7 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
             auto hosp_i_ptr = soa.GetIntData(IntIdx::hosp_i).data();
             auto hosp_j_ptr = soa.GetIntData(IntIdx::hosp_j).data();
             auto withdrawn_ptr = soa.GetIntData(IntIdx::withdrawn).data();
+            auto naics_ptr = soa.GetIntData(IntIdx::naics).data();
 
             int i_RT = IntIdx::nattribs;
             int r_RT = RealIdx::nattribs;
@@ -119,6 +126,7 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
                 auto symptomatic_ptr = soa.GetIntData(i_RT + i0(d) + IntIdxDisease::symptomatic).data();
 
                 auto timer_ptr = soa.GetRealData(r_RT + r0(d) + RealIdxDisease::treatment_timer).data();
+                auto tq_ptr = soa.GetRealData(r_RT + r0(d) + RealIdxDisease::treatment_quality).data();
                 auto counter_ptr = soa.GetRealData(r_RT + r0(d) + RealIdxDisease::disease_counter).data();
                 auto prob_ptr = soa.GetRealData(r_RT + r0(d) + RealIdxDisease::prob).data();
                 auto latent_period_ptr = soa.GetRealData(r_RT + r0(d) + RealIdxDisease::latent_period).data();
@@ -182,6 +190,7 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
                                                                      &(marked_for_vent_ptr[i]), age_group_ptr[i],
                                                                      hospital_random_ptr[i], engine);
                                 if (timer_ptr[i] > 0) {
+                                    tq_ptr[i] = 1.0_prt; // initialize treatment quality to 1.0
                                     // will be hospitalized
                                     marked_for_hosp_ptr[i] = 1;
                                     // make this withdrawn
@@ -196,30 +205,39 @@ void DiseaseStatus<AC, ACT, ACTD, A>::updateAgents (AC& a_agents, /*!< Agent con
                         counter_ptr[i] = static_cast<ParticleReal>(RandomGamma(immune_length_alpha, immune_length_beta, engine)) +
                                          static_cast<ParticleReal>(immune_length_loc);
                         symptomatic_ptr[i] = SymptomStatus::presymptomatic;
-                        withdrawn_ptr[i] = 0;
+                        // recovery clears withdrawal; re-apply shelter-in-place if in force (medical workers exempt)
+                        withdrawn_ptr[i] = (shelter_active && !(model_mw && UrbanPop::isHealthCare(naics_ptr[i])) &&
+                                            Random(engine) < shelter_compliance)
+                                                   ? 1
+                                                   : 0;
                     }
                 });
 
                 Gpu::synchronize();
             }
 
+            // assign hospital
             ParallelFor(np, [=] AMREX_GPU_DEVICE (int i) noexcept {
                 if (marked_for_hosp_ptr[i] == 1) { assignHospital(i, hosp_i_ptr, hosp_j_ptr, ptd); }
             });
 
-            for (int d = 0; d < n_disease; d++) {
-                auto ds_arr = (*a_stats[d])[mfi].array();
-                ParallelFor(np, [=] AMREX_GPU_DEVICE (int i) noexcept {
-                    if (marked_for_hosp_ptr[i] == 1) {
-                        Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::hospitalization), 1.0_rt);
-                    }
-                    if (marked_for_ICU_ptr[i] == 1) {
-                        Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::ICU), 1.0_rt);
-                    }
-                    if (marked_for_vent_ptr[i] == 1) {
-                        Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::ventilator), 1.0_rt);
-                    }
-                });
+            // with tract-level hospital routing, HospitalModel::treatAgents counts the admissions at the hospital cell
+            if (count_at_home) {
+                for (int d = 0; d < n_disease; d++) {
+                    auto ds_arr = (*a_stats[d])[mfi].array();
+                    ParallelFor(np, [=] AMREX_GPU_DEVICE (int i) noexcept {
+                        if (marked_for_hosp_ptr[i] == 1) {
+                            Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::hospitalization),
+                                                  1.0_rt);
+                        }
+                        if (marked_for_ICU_ptr[i] == 1) {
+                            Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::ICU), 1.0_rt);
+                        }
+                        if (marked_for_vent_ptr[i] == 1) {
+                            Gpu::Atomic::AddNoRet(&ds_arr(home_i_ptr[i], home_j_ptr[i], 0, DiseaseStats::ventilator), 1.0_rt);
+                        }
+                    });
+                }
             }
 
             Gpu::synchronize();

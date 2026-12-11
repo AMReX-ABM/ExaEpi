@@ -1,0 +1,18 @@
+##
+agent.ic_type = "urbanpop"
+agent.urbanpop_filename = "data/UrbanPop/urbanpop_nm.bin"
+
+agent.nsteps = 4
+agent.plot_int = 1
+
+agent.aggregated_diag_int = 1
+agent.aggregated_diag_prefix = "cases"
+
+disease.initial_case_type = "random"
+disease.num_initial_cases = 1000
+
+agent.model_medical_workers = true
+disease.xmit_hosp_d2d = 0.0002
+disease.xmit_hosp_p2d = 0.0002
+disease.xmit_hosp_d2p = 0.0001
+disease.xmit_hosp_p2p = 0.0003
