@@ -22,9 +22,9 @@ tract files `{CA,BayArea,NM,MA,US}_hospitals_tract_2020.dat`.
 ## Data sources (public)
 
 - **HHS "COVID-19 Reported Patient Impact and Hospital Capacity by Facility"**
-  (HealthData.gov, `anag-cw7u`) — facility-level **staffed** and **ICU** beds,
+  (HHS data hub, `anag-cw7u`) — facility-level **staffed** and **ICU** beds,
   weekly 2019-2024, year-tied. Reliable Socrata API; the default `--source hhs`.
-  <https://healthdata.gov/Hospital/COVID-19-Reported-Patient-Impact-and-Hospital-Capa/anag-cw7u>
+  <https://datahub.hhs.gov/resource/anag-cw7u.csv>
 - **HIFLD "Hospitals"** (`--source hifld`) — read from a local CSV
   (`--hifld-csv`). HHS also provides hospital locations (its
   `geocoded_hospital_address`), so HIFLD is not needed for tract placement.

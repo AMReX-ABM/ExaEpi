@@ -45,7 +45,7 @@ Sources
 -------
 
 - **HHS "COVID-19 Reported Patient Impact and Hospital Capacity by Facility"**
-  (HealthData.gov dataset ``anag-cw7u``): facility-level **staffed** and **ICU**
+  (HHS data hub, dataset ``anag-cw7u``): facility-level **staffed** and **ICU**
   beds reported weekly (2019-2024), so the bed supply can be tied to a specific
   year. This is the default source (``--source hhs``).
 - **HIFLD "Hospitals"** (``--source hifld``) -- read from a local CSV

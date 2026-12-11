@@ -10,12 +10,12 @@ particular year so the dataset can be regenerated periodically.
 Data sources (public)
 ---------------------
 * HHS "COVID-19 Reported Patient Impact and Hospital Capacity by Facility"
-  (HealthData.gov, dataset id ``anag-cw7u``) -- the default and recommended source.
+  (HHS data hub, dataset id ``anag-cw7u``) -- the default and recommended source.
   Facility-level **staffed** and **ICU** bed counts reported weekly (2019-2024,
   year-tied), plus a ``geocoded_hospital_address`` point, so it supplies both the
   bed counts and the hospital locations (no separate location source needed).
-  Reliable Socrata API, no account. Portal:
-  https://healthdata.gov/Hospital/COVID-19-Reported-Patient-Impact-and-Hospital-Capa/anag-cw7u
+  Reliable Socrata API, no account. Endpoint:
+  https://datahub.hhs.gov/resource/anag-cw7u.csv
   (For dates after 2024 the successor is CDC NHSN hospital respiratory data.)
 * HIFLD "Hospitals" (``--source hifld``) -- hospital point locations and licensed
   beds, read from a local CSV (``--hifld-csv``).
@@ -86,7 +86,7 @@ HIFLD_DOWNLOAD_URL = (
     f"https://hub.arcgis.com/api/v3/datasets/{HIFLD_HUB_ID}_0/downloads/data"
     "?format=csv&spatialRefId=4326"
 )
-HHS_SODA_URL = "https://healthdata.gov/resource/anag-cw7u.csv"
+HHS_SODA_URL = "https://datahub.hhs.gov/resource/anag-cw7u.csv"
 
 # Candidate HHS column names (the dataset has changed names over time).
 HHS_ICU_COLS = [
