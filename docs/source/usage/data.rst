@@ -10,7 +10,7 @@ Directory layout
 - ``data/CensusData/`` -- census initialization input: demographic files
   ``<region>.dat`` (``CA.dat``, ``MA.dat``, ``US.dat``, ...), worker-flow files
   ``<region>-wf.bin`` and airport files ``*_airports.dat``, for Census 2000
-  tracts (``NM_TX_2010.dat``: 2010 tracts). Each demographic file lists,
+  tracts (``NM_TX_2010.dat`` too). Each demographic file lists,
   per unit (a census tract), the population, number of day-workers, county FIPS,
   census tract number, and age/household breakdowns. Communities of ~2000 people
   are created within each unit.
@@ -84,12 +84,12 @@ ExaEpi reads a file as county level when a comment line contains
 ``n_hospitals`` and the record count are not used.
 
 The tracts of a tract-level file must be those of the census file. The census
-files use Census 2000 tracts (``NM_TX_2010.dat``: 2010 tracts), and the beds of a
-hospital in a tract that the census file does not have are not placed.
-``BayArea_hospitals_tract_2020.dat`` is built on
-``data/San_Francisco_Bay_Region_2000_Census_Tracts/`` and matches ``BayArea.dat``;
-the other tract-level files are built on 2020 tracts and place 58% to 69% of their
-beds.
+files use Census 2000 tracts (``NM_TX_2010.dat`` too), and the beds of a
+hospital in a tract that the census file does not have are not placed. The
+tract-level files are built on Census 2000 tracts: each places all of its beds
+in tracts of its census file and lists every census tract of the counties it
+covers. The ``NM`` files cover the New Mexico and Texas counties of
+``NM_TX_2010.dat``; its one Arizona tract is in neither file and has no beds.
 
 Generating the data
 -------------------
@@ -112,8 +112,13 @@ Install the dependencies and run the script (from ``data/HospitalData/``)::
 output to a list of counties. Tract level needs a tract shapefile of the census
 file's vintage (``../CA_2000_Census_Tracts/tl_2000_06_tract.shp`` for ``CA.dat``,
 ``../San_Francisco_Bay_Region_2000_Census_Tracts/region_2000_censustract.shp`` for
-``BayArea.dat``) and ``geopandas``, ``shapely`` and ``scipy``;
-``SHAPE_RESTORE_SHX=YES`` lets GDAL rebuild a missing ``.shx`` index. ``--year``
+``BayArea.dat``, and for ``MA.dat``, ``NM_TX_2010.dat`` and ``US.dat`` the Census
+2000 tracts of the TIGER/Line 2010 release, one file
+``tl_2010_<state FIPS>_tract00.zip`` per state from
+https://www2.census.gov/geo/tiger/TIGER2010/TRACT/2000/, merged for more than
+one state) and ``geopandas``, ``shapely`` and ``scipy``;
+``SHAPE_RESTORE_SHX=YES`` lets GDAL rebuild a missing ``.shx`` index.
+``data/HospitalData/README.md`` gives the command for each file. ``--year``
 only labels the output; ``--hhs-week`` selects one reporting week, and without it
 each facility's beds are averaged over the weeks.
 

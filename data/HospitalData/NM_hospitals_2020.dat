@@ -1,8 +1,8 @@
 # ExaEpi hospital-capacity data -- utilities/build_hospital_data.py
 # source: HHS COVID-19 Hospital Capacity by Facility (anag-cw7u): staffed inpatient beds (beds) + staffed adult ICU beds (icu_beds)
-# state=NM year=2020 level=county week=2020-09-27
+# state=US year=2020 level=county week=2020-09-27
 # columns: FIPS beds icu_beds n_hospitals
-26
+27
 35001 1377 190 7
 35005 126 19 2
 35006 25 0 1
@@ -29,3 +29,4 @@
 35053 24 0 1
 35055 45 6 1
 35059 29 0 1
+48141 1777 227 12

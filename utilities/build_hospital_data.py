@@ -274,7 +274,8 @@ def build_tract_records(fac, shapefile, sfips, args):
     home->work assignment). ``fac`` is a facilities DataFrame with LATITUDE, LONGITUDE, BEDS and
     optionally ICU columns (from HHS geocoded points, or HIFLD). Returns records (FIPS, TRACT, beds,
     icu_beds, n_hospitals, hosp_FIPS, hosp_TRACT). The census Tract code is int(TRACTCE)
-    (e.g. 400 for '000400')."""
+    (e.g. 400 for '000400'). The shapefile fields are STATEFP, COUNTYFP and TRACTCE, with or
+    without a TIGER vintage suffix (20, 10 or 00, e.g. TRACTCE00 for Census 2000 tracts)."""
     try:
         import numpy as np
         import geopandas as gpd
@@ -286,9 +287,10 @@ def build_tract_records(fac, shapefile, sfips, args):
 
     tracts = gpd.read_file(shapefile)
     tc = _norm(tracts.columns)
-    f_tract = tc.get("TRACTCE") or tc.get("TRACTCE20")
-    f_county = tc.get("COUNTYFP") or tc.get("COUNTYFP20")
-    f_state = tc.get("STATEFP") or tc.get("STATEFP20")
+    f_tract, f_county, f_state = (
+        next((tc[f + v] for v in ("", "20", "10", "00") if f + v in tc), None)
+        for f in ("TRACTCE", "COUNTYFP", "STATEFP")
+    )
     if not (f_tract and f_county and f_state):
         raise SystemExit("Tract shapefile missing STATEFP/COUNTYFP/TRACTCE fields.")
 

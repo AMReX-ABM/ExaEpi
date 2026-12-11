@@ -54,9 +54,10 @@ $SCRIPT --state CA --year 2020 --source hhs --download --hhs-week 2020-09-27 \
         --counties 06001 06013 06041 06055 06075 06081 06085 06095 06097 \
         --out BayArea_hospitals_2020.dat
 
-# New Mexico (NM_TX_2010.dat; its Texas counties get no beds)
-$SCRIPT --state NM --year 2020 --source hhs --download --hhs-week 2020-09-27 \
-        --out NM_hospitals_2020.dat
+# New Mexico (matches NM_TX_2010.dat) -- its New Mexico and Texas counties
+NMTX=$(awk 'NR > 1 && $4 >= 35000 {print $4}' ../CensusData/NM_TX_2010.dat | sort -u)
+$SCRIPT --state US --year 2020 --source hhs --download --hhs-week 2020-09-27 \
+        --counties $NMTX --out NM_hospitals_2020.dat
 
 # Massachusetts (matches MA.dat)
 $SCRIPT --state MA --year 2020 --source hhs --download --hhs-week 2020-09-27 \
@@ -79,11 +80,13 @@ hospital_model.hospital_data_file = data/HospitalData/CA_hospitals_2020.dat
 
 Tract level places hospitals where they exist and routes each tract's patients
 (and medical staff) to the nearest hospital tract. It uses the same HHS source
-(its geocoded hospital points) plus a Census tract shapefile — needs
-`geopandas`/`scipy`. A CA TIGER shapefile ships in `../CA_2020_Census_Tracts/`;
-for other states use the national cartographic-boundary tract file (one file,
-all states), `cb_2020_us_tract_500k` from
-<https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_tract_500k.zip>.
+(its geocoded hospital points) plus a Census 2000 tract shapefile — needs
+`geopandas`/`scipy`. Census 2000 TIGER shapefiles ship for CA
+(`../CA_2000_Census_Tracts/`) and the Bay Area
+(`../San_Francisco_Bay_Region_2000_Census_Tracts/`); for other states use the
+Census 2000 tracts of the TIGER/Line 2010 release, one file
+`tl_2010_<state FIPS>_tract00.zip` per state, from
+<https://www2.census.gov/geo/tiger/TIGER2010/TRACT/2000/>.
 
 ```
 # California, using the bundled 2000 CA TIGER shapefile that matches CA.dat
@@ -92,11 +95,25 @@ SHAPE_RESTORE_SHX=YES $SCRIPT --state CA --year 2020 --source hhs --download \
         --tract-shapefile ../CA_2000_Census_Tracts/tl_2000_06_tract.shp \
         --out CA_hospitals_tract_2020.dat
 
-# NM / MA / US, using the national 2020 tract shapefile (--state US for the country);
-# 2020 tracts do not match the census files (see below)
+# Massachusetts, on the Census 2000 tracts of MA (the .zip is read as it is)
+curl -O https://www2.census.gov/geo/tiger/TIGER2010/TRACT/2000/tl_2010_25_tract00.zip
+$SCRIPT --state MA --year 2020 --source hhs --download --hhs-week 2020-09-27 \
+        --level tract --tract-shapefile tl_2010_25_tract00.zip \
+        --out MA_hospitals_tract_2020.dat
+
+# Whole United States and New Mexico, on the Census 2000 tracts of the 50 states
+# and DC merged into one shapefile (state FIPS 01 to 56; curl -f skips unused codes)
+for s in $(seq -w 1 56); do
+    curl -fsO https://www2.census.gov/geo/tiger/TIGER2010/TRACT/2000/tl_2010_${s}_tract00.zip
+done
+python3 -c "import glob, pandas as pd, geopandas as gpd; gpd.GeoDataFrame(pd.concat(
+    [gpd.read_file(f) for f in sorted(glob.glob('tl_2010_*_tract00.zip'))])).to_file('tl_2010_us_tract00.shp')"
 $SCRIPT --state US --year 2020 --source hhs --download --hhs-week 2020-09-27 \
-        --level tract --tract-shapefile cb_2020_us_tract_500k.shp \
+        --level tract --tract-shapefile tl_2010_us_tract00.shp \
         --out US_hospitals_tract_2020.dat
+$SCRIPT --state US --year 2020 --source hhs --download --hhs-week 2020-09-27 \
+        --level tract --counties $NMTX --tract-shapefile tl_2010_us_tract00.shp \
+        --out NM_hospitals_tract_2020.dat
 
 # the Bay Area must use the 2000-vintage tract shapefile that matches BayArea.dat
 SHAPE_RESTORE_SHX=YES $SCRIPT --state CA --year 2020 --source hhs --download \
@@ -116,10 +133,12 @@ the Bay Area command uses `San_Francisco_Bay_Region_2000_Census_Tracts/`, not th
 2020 CA TIGER file. Joining to 2020 tracts silently drops the beds of every
 hospital that sits in a post-2000 tract split: 20 of the 60 Bay Area facilities,
 about a third of the beds, land in tracts `BayArea.dat` does not have and are
-never placed. The census files use Census 2000 tracts (`NM_TX_2010.dat`: 2010
-tracts). Of the committed tract files, only `BayArea_hospitals_tract_2020.dat`
-matches its census file; `CA`, `MA`, `NM` and `US_hospitals_tract_2020.dat` are
-built on 2020 tracts and place 58% to 69% of their beds.
+never placed. The census files use Census 2000 tracts (`NM_TX_2010.dat` too),
+and the committed tract files are built on Census 2000 tracts: each places all
+of its beds in tracts of its census file and lists every census tract of the
+counties it covers. The `NM` files cover the New Mexico and Texas counties of
+`NM_TX_2010.dat` (`$NMTX` above); its one Arizona tract is in neither file and
+has no beds.
 
 ## File format
 
