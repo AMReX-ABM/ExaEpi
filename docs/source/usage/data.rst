@@ -114,7 +114,8 @@ file's vintage (``../CA_2000_Census_Tracts/tl_2000_06_tract.shp`` for ``CA.dat``
 ``../San_Francisco_Bay_Region_2000_Census_Tracts/region_2000_censustract.shp`` for
 ``BayArea.dat``) and ``geopandas``, ``shapely`` and ``scipy``;
 ``SHAPE_RESTORE_SHX=YES`` lets GDAL rebuild a missing ``.shx`` index. ``--year``
-only labels the output; ``--hhs-week`` selects the data.
+only labels the output; ``--hhs-week`` selects one reporting week, and without it
+each facility's beds are averaged over the weeks.
 
 Using the data in ExaEpi
 -------------------------

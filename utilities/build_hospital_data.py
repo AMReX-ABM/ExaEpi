@@ -117,6 +117,12 @@ def state_fips(state):
     raise SystemExit(f"Unrecognized --state '{state}' (use a postal code, 2-digit FIPS, or US)")
 
 
+def state_postal(state):
+    """Return the postal code for a postal code or 2-digit FIPS string (the HHS ``state`` filter)."""
+    sfips = state_fips(state)
+    return next(code for code, fips in STATE_FIPS.items() if fips == sfips)
+
+
 def load_hifld(args, sfips):
     """Load and filter HIFLD hospitals for the requested state."""
     if args.hifld_csv:
@@ -162,7 +168,7 @@ def load_hhs_by_county(args, sfips, required):
     Returns a DataFrame indexed by FIPS with columns staffed_beds, icu_beds, or
     None when HHS data is neither requested nor required. ``--hhs-week`` selects a
     reporting week (Sunday-dated, e.g. 2021-12-26); without it, all weeks are
-    summed per county."""
+    averaged per county."""
     if not args.hhs_csv and not args.download and not required:
         return None
     if args.hhs_csv:
@@ -171,7 +177,7 @@ def load_hhs_by_county(args, sfips, required):
         sel = "fips_code," + ",".join(HHS_STAFFED_COLS[:1] + HHS_ICU_COLS[:1] + ["collection_week"])
         url = HHS_SODA_URL + f"?$select={sel}&$limit=2000000"
         if args.state.upper() != "US":
-            url += f"&state={args.state.upper()}"
+            url += f"&state={state_postal(args.state)}"
         if args.hhs_week:
             url += f"&collection_week={args.hhs_week}T00:00:00.000"
         print(f"Downloading HHS facility capacity from {url}", file=sys.stderr)
@@ -199,9 +205,12 @@ def load_hhs_by_county(args, sfips, required):
     hhs = hhs[hhs["FIPS"].str.startswith(sfips)]
     if args.counties:
         hhs = hhs[hhs["FIPS"].isin({c.zfill(5) for c in args.counties})]
-    out = hhs.groupby("FIPS").agg(
+    keys = ["FIPS", week_col] if (week_col and not args.hhs_week) else ["FIPS"]
+    out = hhs.groupby(keys).agg(
         staffed_beds=("staffed_beds", "sum"), icu_beds=("icu_beds", "sum"), n=("staffed_beds", "size")
     )
+    if len(keys) > 1:
+        out = out.groupby("FIPS").mean().round({"n": 0})  # average over the reporting weeks
     print(f"HHS: staffed/ICU beds for {len(out)} counties", file=sys.stderr)
     return out
 
@@ -214,10 +223,12 @@ def load_hhs_facilities(args, sfips):
     if args.hhs_csv:
         hhs = pd.read_csv(args.hhs_csv, dtype=str)
     else:
-        sel = "fips_code,geocoded_hospital_address,collection_week," + ",".join(HHS_STAFFED_COLS[:1] + HHS_ICU_COLS[:1])
+        sel = "hospital_pk,fips_code,geocoded_hospital_address,collection_week," + ",".join(
+            HHS_STAFFED_COLS[:1] + HHS_ICU_COLS[:1]
+        )
         url = HHS_SODA_URL + f"?$select={sel}&$limit=2000000"
         if args.state.upper() != "US":
-            url += f"&state={args.state.upper()}"
+            url += f"&state={state_postal(args.state)}"
         if args.hhs_week:
             url += f"&collection_week={args.hhs_week}T00:00:00.000"
         print(f"Downloading HHS facilities from {url}", file=sys.stderr)
@@ -234,6 +245,7 @@ def load_hhs_facilities(args, sfips):
 
     df = pd.DataFrame()
     df["COUNTYFIPS"] = pd.to_numeric(hhs[cols["FIPS_CODE"]], errors="coerce")
+    df["FACILITY"] = hhs[cols["HOSPITAL_PK"]].astype(str) if "HOSPITAL_PK" in cols else hhs[geo_col].astype(str)
     df["BEDS"] = pd.to_numeric(hhs[staffed_col], errors="coerce")
     df["ICU"] = pd.to_numeric(hhs[icu_col], errors="coerce")
     pt = hhs[geo_col].astype(str).str.extract(r"POINT\s*\(\s*([-\d.]+)\s+([-\d.]+)\s*\)")
@@ -249,6 +261,9 @@ def load_hhs_facilities(args, sfips):
         df = df[df["COUNTYFIPS"].isin({c.zfill(5) for c in args.counties})]
     if df.empty:
         raise SystemExit("No HHS facilities matched the state/county/week filters.")
+    if not args.hhs_week:  # average each facility over the reporting weeks
+        df = df.groupby(["FACILITY", "COUNTYFIPS"], as_index=False)[["BEDS", "ICU", "LONGITUDE", "LATITUDE"]].mean()
+    df = df.drop(columns="FACILITY")
     print(f"HHS: {len(df)} facilities, {int(df['BEDS'].sum())} staffed beds", file=sys.stderr)
     return df
 
