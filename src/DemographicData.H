@@ -6,6 +6,7 @@
 #define DEMOGRAPHICDATA_H_
 
 #include <AMReX_GpuContainers.H>
+#include <AMReX_GpuQualifiers.H>
 #include <AMReX_Vector.H>
 
 #include <string>
@@ -76,5 +77,22 @@ struct DemographicData {
 
     static const int COMMUNITY_SIZE = 2000;
 };
+
+/*! \brief Unit of a community: the last unit whose first community is not above it */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+int unitOfCommunity (const int a_community, /*!< Community index */
+                     const int* a_start,    /*!< First community of each unit (DemographicData::Start_d) */
+                     const int a_nunit /*!< Number of units */) {
+    int unit = 0;
+    for (int u_hi = a_nunit - 1; unit < u_hi;) {
+        const int mid = (unit + u_hi + 1) / 2;
+        if (a_start[mid] <= a_community) {
+            unit = mid;
+        } else {
+            u_hi = mid - 1;
+        }
+    }
+    return unit;
+}
 
 #endif

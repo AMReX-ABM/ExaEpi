@@ -402,7 +402,7 @@ void runAgent () {
             // extract weather data for the simulation timeframe
             if (params.ic_type == ICType::Census) {
                 wd.extractActiveData(censusData.demo, weatherWeekIndex, params.nsteps / 7 + 1);
-                pc.initializeWeatherIndex(censusData.unit_mf, &wd.activeWeather);
+                pc.initializeWeatherIndex(censusData.demo, &wd.activeWeather);
             } else {
                 wd.extractActiveData(urbanPopData, weatherWeekIndex, params.nsteps / 7 + 1);
                 pc.initializeWeatherIndex_UrbanPop(urbanPopData.geoid_mf, &wd.activeWeather);
@@ -600,9 +600,7 @@ void runAgent () {
                 pc.moveRandomTravel(params.random_travel_prob);
             }
 
-            if ((params.air_travel_int > 0) && (i % params.air_travel_int == 0)) {
-                pc.moveAirTravel(censusData.unit_mf, air, censusData.demo);
-            }
+            if ((params.air_travel_int > 0) && (i % params.air_travel_int == 0)) { pc.moveAirTravel(air, censusData.demo); }
 
             // Typical day
             pc.morningCommute(mask_behavior);

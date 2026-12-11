@@ -60,7 +60,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
 
     void interactNight(amrex::MultiFab&);
 
-    void moveAirTravel(const amrex::iMultiFab& unit_mf, AirTravelFlow& air, DemographicData& demo);
+    void moveAirTravel(AirTravelFlow& air, DemographicData& demo);
 
     void setAirTravel(const iMultiFab& unit_mf, AirTravelFlow& air, DemographicData& demo);
 
@@ -108,7 +108,7 @@ class AgentContainer : public amrex::ParticleContainer<0, 0, RealIdx::nattribs, 
     void setTileSize (IntVect newTileSize) { tile_size = newTileSize; }
 
     void setActiveWeatherWeek (int week) { activeWeatherWeek = week; }
-    void initializeWeatherIndex(const iMultiFab&, ActiveWeather*);
+    void initializeWeatherIndex(const DemographicData&, ActiveWeather*);
     void initializeWeatherIndex_UrbanPop(const iMultiFab&, ActiveWeather*);
     void advanceWeatherIndex();
 
