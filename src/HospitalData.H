@@ -34,8 +34,8 @@ class HospitalData {
                     const DemographicData* a_demo, amrex::Real a_beds_per_1000, bool a_use_hhs_data,
                     const std::string& a_hospital_data_file);
 
-    /*! \brief Sends each hospitalized agent to the hospital of its community; with patient transfer, a
-     *  just-admitted agent of an over-capacity hospital goes to the lowest-load hospital of the county */
+    /*! \brief Sends each agent admitted today to the hospital of its community; with patient transfer, an
+     *  admitted agent of an over-capacity hospital goes to the lowest-load hospital of the county */
     void rerouteHospitalized(AgentContainer& a_pc, const amrex::MultiFab& a_hosp_data, int a_iter);
 
     /*! \brief Whether hospitalized agents are routed to hospitals (tract-level data) */

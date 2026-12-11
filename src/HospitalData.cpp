@@ -531,6 +531,7 @@ void HospitalData::rerouteHospitalized (AgentContainer& a_pc, const MultiFab& a_
     const int* tgt_j = transfer ? m_transfer_j_d.data() : nullptr;
     const bool record = m_write_transfers && transfer;
     int* tcount = record ? m_transfer_count_d.data() : nullptr;
+    const int n_disease = a_pc.numDiseases();
 
     for (int alev = 0; alev <= a_pc.finestLevel(); ++alev) {
         auto& plev = a_pc.GetParticles(alev);
@@ -548,8 +549,12 @@ void HospitalData::rerouteHospitalized (AgentContainer& a_pc, const MultiFab& a_
             auto hosp_j_ptr = soa.GetIntData(IntIdx::hosp_j).data();
             auto assign = m_assignment.const_array(mfi);
             amrex::ParallelFor(np, [=] AMREX_GPU_DEVICE (int ip) noexcept {
-                // route only agents just admitted (hosp == home); routed agents stay at their hospital
-                if (inHospital(ip, ptd) && hosp_i_ptr[ip] == home_i_ptr[ip] && hosp_j_ptr[ip] == home_j_ptr[ip]) {
+                // route only agents admitted today; routed agents stay at their hospital
+                bool admitted = false;
+                for (int d = 0; d < n_disease; d++) {
+                    if (isNewlyHospitalized(ip, ptd, d)) { admitted = true; }
+                }
+                if (admitted) {
                     // nearest hospital h0, or its routing target with patient transfer
                     const int h0 = assign(home_i_ptr[ip], home_j_ptr[ip], 0, 2);
                     if (transfer && (h0 >= 0)) {
