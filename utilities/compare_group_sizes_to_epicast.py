@@ -55,6 +55,7 @@ import argparse
 import os
 import sys
 
+import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -505,9 +506,14 @@ def plot_comparison(ax, series, xlabel, title, cdf, weight_noun="member",
                     # Outline rather than another filled patch -- a reference curve for what the
                     # real groups look like, not another model, and the translucent fills already
                     # overlap here.
-                    ax.stairs(density, bins, color=s["color"], linewidth=1, label=s["label"])
+                    ax.stairs(density, bins, color=s["color"], linewidth=1, zorder=3, label=s["label"])
                 else:
-                    ax.stairs(density, bins, fill=True, color=s["color"], alpha=0.5, label=s["label"])
+                    # a light translucent fill outlined in the series' color, so that each model's
+                    # shape shows where the fills overlap and blend (outlines above every fill, the
+                    # references above them)
+                    ax.stairs(density, bins, fill=True, color=s["color"], alpha=0.3)
+                    ax.stairs(density, bins, color=s["color"], linewidth=1, zorder=2)
+                    ax.fill([], [], fc=mcolors.to_rgba(s["color"], 0.3), ec=s["color"], lw=1, label=s["label"])
         left_edge = min(left_edges)
         # Two lines either way: on one line the label is taller than the axes once a legend sits
         # below them, and gets clipped at the top of the figure.

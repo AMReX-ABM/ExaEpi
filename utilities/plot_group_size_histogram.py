@@ -40,13 +40,14 @@ import argparse
 import os
 import sys
 
+import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from figure_style import apply_style, HALF_PAGE_WIDTH_IN, HALF_PAGE_HEIGHT_IN  # noqa: E402
+from figure_style import apply_style, FONT_LEGEND, HALF_PAGE_WIDTH_IN, HALF_PAGE_HEIGHT_IN  # noqa: E402
 from read_epicast_events import (  # noqa: E402
     EPICAST_NEIGHBORHOODS_PER_COMMUNITY,
     estimate_community_populations,
@@ -195,24 +196,39 @@ FIELD_INFO = {
 }
 
 
-def print_stats(name, sizes):
-    # Weighted by size (each group of size s stands in for s members who experience that group
-    # size) rather than one point per group -- a plain per-group view makes the many small groups
-    # look dominant even when most members are actually in a big one, so both the plot and its
-    # summary stats are member-weighted throughout. Printed rather than shown in the legend -- this
-    # figure is only ~3.1in wide in the paper, with no room for it at PLOS's 8-12pt font floor, and
-    # the legend should just name the series.
+def size_stats(sizes):
+    """The number of groups and the member-weighted mean and median size, and the largest size.
+    Weighted by size (each group of size s stands in for s members who experience that group size)
+    rather than one point per group -- a plain per-group view makes the many small groups look
+    dominant even when most members are actually in a big one, so both the plot and its summary
+    stats are member-weighted throughout."""
     weighted_mean = np.average(sizes, weights=sizes)
     sorted_sizes = np.sort(sizes)
     cum_members = np.cumsum(sorted_sizes)
     weighted_median = sorted_sizes[np.searchsorted(cum_members, cum_members[-1] / 2)]
-    print(
-        f"{name}: n={len(sizes):,}, mean={weighted_mean:.1f}, median={weighted_median:.1f}, "
-        f"max={sizes.max():,}"
-    )
+    return len(sizes), weighted_mean, weighted_median, sizes.max()
 
 
-def plot_distribution(series_list, args, xlabel, stat_noun, output):
+def print_stats(name, sizes):
+    n, mean, median, largest = size_stats(sizes)
+    print(f"{name}: n={n:,}, mean={mean:.1f}, median={median:.1f}, max={largest:,}")
+
+
+def annotate_stats(ax, series_list, colors, plural):
+    """Write each series' number of groups and member-weighted mean, median and maximum size in
+    the upper right of the axes, below the legend, in the series' color."""
+    lines = []
+    for (name, sizes), color in zip(series_list, colors):
+        n, mean, median, largest = size_stats(sizes)
+        lines.append((f"{name}: {n:,} {plural}\nmean {mean:,.0f}, median {median:,.0f}\nmax {largest:,.0f}", color))
+    y = 0.68
+    for text, color in lines:
+        ax.text(0.97, y, text, transform=ax.transAxes, ha="right", va="top", color=color, fontsize=FONT_LEGEND,
+                linespacing=1.15)
+        y -= 0.26
+
+
+def plot_distribution(series_list, args, xlabel, stat_noun, plural, period, output):
     """Draw one histogram (or CDF, with --cdf) of the (name, sizes) series in series_list and save
     it to output."""
     all_sizes = np.concatenate([sizes for _, sizes in series_list])
@@ -243,8 +259,16 @@ def plot_distribution(series_list, args, xlabel, stat_noun, output):
         for (name, sizes), color in zip(series_list, colors):
             print_stats(name, sizes)
             bins = series_bins(sizes, view_min, view_max, args.bins, args.logx)
-            ax.hist(sizes, bins=bins, weights=sizes, density=len(series_list) > 1, color=color,
-                    alpha=0.5 if len(series_list) > 1 else 0.7, label=name)
+            if len(series_list) > 1:
+                # A light translucent fill outlined in the series' color: the outlines show each
+                # distribution's shape where the fills overlap and blend (outlines above both fills)
+                ax.hist(sizes, bins=bins, weights=sizes, density=True, histtype="stepfilled", color=color,
+                        alpha=0.3)
+                ax.hist(sizes, bins=bins, weights=sizes, density=True, histtype="step", color=color,
+                        linewidth=1, zorder=2)
+                ax.fill([], [], fc=mcolors.to_rgba(color, 0.3), ec=color, lw=1, label=name)
+            else:
+                ax.hist(sizes, bins=bins, weights=sizes, color=color, alpha=0.7, label=name)
         ax.set_ylabel(f"Density ({stat_noun}-weighted)" if len(series_list) > 1 else f"Frequency ({stat_noun}s)")
     if args.logx:
         ax.set_xscale("log")
@@ -264,6 +288,10 @@ def plot_distribution(series_list, args, xlabel, stat_noun, output):
     ax.grid(True, alpha=0.3, linewidth=0.5)
     if len(series_list) > 1:
         ax.legend()
+    if args.title:
+        ax.set_title(f"{period.capitalize()}time")
+    if args.stats:
+        annotate_stats(ax, series_list, colors, plural)
 
     fig.savefig(output, dpi=300)
     plt.close(fig)
@@ -310,6 +338,11 @@ def main():
     parser.add_argument(
         "--xlim", type=float, nargs=2, metavar=("MIN", "MAX"), default=None,
         help="x-axis range to display; bins are sized for this range",
+    )
+    parser.add_argument("--title", action="store_true", help="Title each plot with its period (Nighttime, Daytime)")
+    parser.add_argument(
+        "--stats", action="store_true",
+        help="Write each series' number of groups and member-weighted mean, median and maximum size on the plot",
     )
     parser.add_argument(
         "--output", "-o", default=None,
@@ -360,7 +393,7 @@ def main():
 
     for period, series_list in plots:
         print(f"--- {period}time")
-        plot_distribution(series_list, args, xlabel, stat_noun, f"{root}_{period}{ext}")
+        plot_distribution(series_list, args, xlabel, stat_noun, plural, period, f"{root}_{period}{ext}")
 
 
 if __name__ == "__main__":

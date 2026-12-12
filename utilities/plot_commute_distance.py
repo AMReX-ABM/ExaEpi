@@ -54,6 +54,7 @@ import matplotlib
 # This script only ever saves figures to a file, never displays them -- force the non-interactive
 # Agg backend so rendering never touches an X server. Must happen before pyplot is imported.
 matplotlib.use("Agg")
+import matplotlib.colors as mcolors  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -276,13 +277,17 @@ def histogram_edges(series, n_bins, log_x, xlim):
 def plot_histogram(ax, dist, weights, label, edges, color, reference):
     """Plot the fraction of all workers in each bin. The fractions are of every worker, including
     those outside the bins (same-tract commuters on a log axis, or anything beyond --xlim), so all
-    series share one scale. The reference (LODES) is an outline drawn on top; the models are filled."""
+    series share one scale. The references (LODES, CTPP) are outlines drawn on top; the models are a
+    light translucent fill outlined in their color, so that each one's shape shows where the fills
+    overlap and blend."""
     frac = weights / weights.sum()
     if reference:
         ax.hist(dist, bins=edges, weights=frac, histtype="step", color=color, linewidth=1, zorder=3,
                 label=label)
     else:
-        ax.hist(dist, bins=edges, weights=frac, histtype="stepfilled", color=color, alpha=0.5, label=label)
+        ax.hist(dist, bins=edges, weights=frac, histtype="stepfilled", color=color, alpha=0.3)
+        ax.hist(dist, bins=edges, weights=frac, histtype="step", color=color, linewidth=1, zorder=2)
+        ax.fill([], [], fc=mcolors.to_rgba(color, 0.3), ec=color, lw=1, label=label)
 
 
 def plot_cdf(ax, dist, weights, label, log_x, **style):
