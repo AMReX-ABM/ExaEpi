@@ -73,6 +73,12 @@ COLLEGE_GRADE_MAX = 17
 # school, and preschoolers placed at a childcare center are given it too; Epicast has no
 # equivalent, only preschools for UrbanPop's own preschoolers.
 CHILDCARE_GRADE = 3
+# Preschool's grade code, the first one Epicast's schools take (it has no childcare)
+PRESCHOOL_GRADE = CHILDCARE_GRADE + 1
+# The oldest student Epicast puts in a school: aligning its schools with the population's
+# communities, 99.8% of its New Mexico high schools hold at least their grade 9-12 agents aged 17
+# or under, against 60% once the older ones are counted, so it leaves out students aged 18 and over
+EPICAST_MAX_STUDENT_AGE = 17
 EPICAST_DIR = os.path.join(REPO_ROOT, "data", "results", "emerge-paper", "epicast", "ca")
 
 # Per --group-name: default Epicast sizes file, the ExaEpi field(s) needed, and axis/label text.
@@ -112,6 +118,24 @@ def epicast_class_students(sizes):
     tell) and take the class's one teacher out of the rest, to count what ExaEpi's class sizes and
     the schools data's student-teacher ratios count."""
     return sizes[sizes > 2] - 1
+
+
+def epicast_students(urbanpop_file):
+    """How many students Epicast puts in its schools, from the population it shares with ExaEpi:
+    the agents in preschool to grade 12 aged at most EPICAST_MAX_STUDENT_AGE (which also leaves out
+    the educators, who carry the grade they teach)."""
+    cols = read_urbanpop_columns(urbanpop_file, ["grade", "age"])
+    grade, age = cols["grade"], cols["age"]
+    return int(((grade >= PRESCHOOL_GRADE) & (grade <= COLLEGE_GRADE_MAX) & (age <= EPICAST_MAX_STUDENT_AGE)).sum())
+
+
+def epicast_mean_class(group_sizes, n_schools, students):
+    """Epicast's mean class size, students / classes. Its school-groups can't be told apart from
+    its administrative groups of surplus staff, which can be any size, but each school has at most
+    one of those (Epicast 2.0 sec. 2.4.1), so there are at least len(group_sizes) - n_schools
+    classes, and the students are counted from the population (epicast_students): the mean is
+    exact if every school has an administrative group, and an upper bound otherwise."""
+    return students / (len(group_sizes) - n_schools)
 
 
 def group_counts(keys):
@@ -254,22 +278,20 @@ def read_schools(fname, states, category):
     return df
 
 
-def log_spaced_integer_bins(vmin, vmax, max_bins=50):
-    """Log-spaced bin edges covering vmin to vmax, snapped to half-integers.
+def equal_log_bins(vmin, vmax, per_decade=10):
+    """Bin edges of equal width on a log axis, per_decade to a factor of ten and aligned to the
+    powers of ten (10, 12.6, 15.8, 20, ...), so that each bar covers the same ratio of sizes and its
+    plain fraction of members can be compared with every other bar's, as on the linear panels.
 
-    Log-spaced bins are the right choice for a log-x histogram since equal *ratio* renders as
-    equal visual width -- but for integer count data, bins near vmin come out narrower than a
-    single unit, and one holding no integer at all is empty next to a neighbor with the whole
-    count, which reads as a spike. Snapping every edge to a half-integer (and dropping the
-    duplicates that makes) gives the small sizes one bin per integer and leaves the larger ones
-    at full log resolution. Capping the bin count instead, so the narrowest bin stays a unit wide,
-    left sizes from 1 to 6,560 with 12 bins.
+    Below 10 a bin that narrow would hold no integer at all, and an empty bin next to one holding
+    the whole count reads as a spike; sizes under 10 (hardly any members, as so few people are in
+    groups that small) all go in one first bin instead.
     """
     lo, hi = max(vmin - 0.5, 0.5), vmax + 0.5
-    if hi <= lo:
-        return max_bins
-    edges = np.floor(np.logspace(np.log10(lo), np.log10(hi), max_bins + 1)) + 0.5
-    return np.unique(np.concatenate([[lo], edges[(edges > lo) & (edges < hi)], [hi]]))
+    first = max(int(np.floor(np.log10(max(lo, 10)) * per_decade)), per_decade)
+    last = int(np.ceil(np.log10(hi) * per_decade))
+    edges = 10.0 ** (np.arange(first, last + 1) / per_decade)
+    return np.concatenate([[lo], edges]) if lo < edges[0] else edges
 
 
 # How many bins the narrowest distribution on a panel has to be resolved into, whatever the
@@ -392,8 +414,8 @@ def histogram_bins(models, logx, xlim, max_integer_bins):
     if logx:
         # Linear (equal-width) bins would render as ever-narrower, unreadable slivers
         # once the x axis is log-scaled, since most of them get squeezed into the
-        # rightmost decade. Log-spaced bins keep them visually even instead.
-        bins = log_spaced_integer_bins(combined_min, bin_max)
+        # rightmost decade. Bins of equal log width keep them visually even instead.
+        bins = equal_log_bins(combined_min, bin_max)
     else:
         span = int(bin_max - combined_min)
         bins = (
@@ -494,18 +516,15 @@ def plot_comparison(ax, series, xlabel, title, cdf, weight_noun="member",
             bins, group_left = histogram_bins(group_models, logx, xlim, max_integer_bins)
             left_edges.append(group_left)
             # Each bar is the fraction of the series' members (students, workers) in groups of the
-            # bar's sizes, as plot_commute_distance.py draws its fraction of workers: the linear
-            # bins are all one width (bar the catch-all past the view), so the bars are comparable
-            # as they stand. The log axis's bins are one per integer at small sizes and log-spaced
-            # above, so there the fraction is divided by each bin's width in decades instead --
-            # per bin, the wide bins at large sizes would come out too high next to the integer
-            # ones. Each series is normalized over the values inside its bins; entries past the
-            # last bin are dropped, which only happens to a reference's tail beyond its models'
-            # range.
-            widths = np.diff(np.log10(bins)) if logx else np.ones(len(bins) - 1)
+            # bar's sizes, as plot_commute_distance.py draws its fraction of workers: the bins are
+            # all one width (on a log axis, one ratio: equal_log_bins), bar the catch-all past the
+            # view and the log axis's first bin of everything under 10, so the bars are comparable
+            # as they stand. Each series is normalized over the values inside its bins; entries
+            # past the last bin are dropped, which only happens to a reference's tail beyond its
+            # models' range.
             for s in sorted(members, key=lambda s: bool(s.get("reference"))):
                 weights, _ = np.histogram(s["sizes"], bins=bins, weights=s["weights"])
-                density = weights / weights.sum() / widths
+                density = weights / weights.sum()
                 # the tallest bar in view: the catch-all bin past xlim can hold a large fraction
                 # (every workgroup over 100, say), which would set the y range while out of sight
                 in_view = bins[:-1] < xlim if xlim is not None else np.ones(len(density), dtype=bool)
@@ -523,9 +542,16 @@ def plot_comparison(ax, series, xlabel, title, cdf, weight_noun="member",
                     ax.stairs(density, bins, color=s["color"], linewidth=1, zorder=2)
                     ax.fill([], [], fc=mcolors.to_rgba(s["color"], 0.3), ec=s["color"], lw=1, label=s["label"])
         left_edge = min(left_edges)
-        # At most two lines: on one line "per decade of size" makes the label taller than the axes
-        # once a legend sits below them, and it gets clipped at the top of the figure.
-        ax.set_ylabel(f"Fraction of {weight_noun}s\nper decade of size" if logx else f"Fraction of {weight_noun}s")
+        # Each series' mean group size (students / classes, say), where it has one, as a dashed
+        # line in its color: the plain mean the class-sizing rules target, which the
+        # member-weighted bars sit above by their spread (variance / mean)
+        means = [s for s in series if s.get("plain_mean") is not None]
+        for s in means:
+            ax.axvline(s["plain_mean"], color=s["color"], linestyle="--", linewidth=1.2, zorder=4)
+            print(f"{title} -- {s['label']}: plain mean {s['plain_mean']:.1f}")
+        if means:
+            ax.plot([], [], color="0.3", linestyle="--", linewidth=1.2, label="Mean (dashed)")
+        ax.set_ylabel(f"Fraction of {weight_noun}s")
         if not logy:
             ax.set_ylim(0, visible_max * 1.05)
 
@@ -587,7 +613,8 @@ def main():
     )
     parser.add_argument(
         "--epicast_school", default=GROUP_INFO["school"]["epicast_file"],
-        help="Epicast school sizes file (one size per line)",
+        help="Epicast school sizes file (one size per line); the class panel needs it too, for the number "
+        "of schools (see epicast_mean_class)",
     )
     parser.add_argument(
         "--histogram", action="store_true",
@@ -651,10 +678,13 @@ def main():
         info = GROUP_INFO[group_name]
         # Epicast is K-12 only, so it shares the K-12 series' bins (see plot_comparison)
         epicast = load_epicast_sizes(epicast_files[group_name])
+        epicast_mean = None
         if group_name == "class":
+            epicast_mean = epicast_mean_class(epicast, len(load_epicast_sizes(args.epicast_school)),
+                                              epicast_students(args.urbanpop_file))
             epicast = epicast_class_students(epicast)
         series = [{"sizes": epicast, "label": "Epicast", "color": "blue",
-                   "bin_group": "k12"}]
+                   "bin_group": "k12", "plain_mean": epicast_mean}]
         if group_name == "workgroup":
             series.append({"sizes": exaepi_data_by_group[group_name], **SERIES_STYLE["k12"][0], "bin_group": "k12"})
             if args.cbp_state is not None:
@@ -664,7 +694,9 @@ def main():
         else:
             for category in categories:
                 exaepi_style, data_style = SERIES_STYLE[category]
-                series.append({"sizes": exaepi_data_by_group[group_name][category], **exaepi_style, "bin_group": category})
+                exaepi = exaepi_data_by_group[group_name][category]
+                series.append({"sizes": exaepi, **exaepi_style, "bin_group": category,
+                               "plain_mean": exaepi.mean() if group_name == "class" and category == "k12" else None})
                 if not args.schools_file:
                     continue
                 # the schools data's class sizes are only meaningful for K-12 (see
@@ -675,7 +707,8 @@ def main():
                     sizes, counts = load_school_sizes(args.schools_file, states, category)
                 else:
                     continue
-                series.append({"sizes": sizes, "counts": counts, **data_style, "reference": True, "bin_group": category})
+                series.append({"sizes": sizes, "counts": counts, **data_style, "reference": True, "bin_group": category,
+                               "plain_mean": (sizes * counts).sum() / counts.sum() if group_name == "class" else None})
         plot_comparison(ax, series, info["xlabel"], info["title"], cdf, weight_noun=info["weight_noun"],
                         logx=args.logx, logy=args.logy, xlim=args.xlim)
 
