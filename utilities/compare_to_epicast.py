@@ -19,6 +19,7 @@ from scipy.integrate import solve_ivp
 
 sys.path.insert(0, os.path.dirname(__file__))
 from read_epicast_events import read_epicast_summary, EPICAST_SUMMARY_SUFFIX
+from exaepi_contexts import rescale_dat
 from figure_style import apply_style, FULL_PAGE_WIDTH_IN, FONT_TICK, AXES_LINEWIDTH, PAGE_WIDTHS_IN
 import seirhd_params
 
@@ -103,7 +104,8 @@ def _exaepi_population(df):
 def load_exaepi(fname):
     df = pd.read_csv(fname, sep="\\s+")
     #print(f"Read {len(df)} lines from the ExaEpi file {fname}")
-    df = _add_exaepi_source_fractions(df)
+    # each day's per-setting infections rescaled to the day's new infections (see exaepi_contexts)
+    df = _add_exaepi_source_fractions(rescale_dat(df))
 
     df["in_hospital"] = df[["H/NI", "H/I"]].sum(axis=1)
 
