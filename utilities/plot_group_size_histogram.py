@@ -256,20 +256,28 @@ def plot_distribution(series_list, args, xlabel, stat_noun, plural, period, outp
             ax.step(sorted_sizes, cumulative_frac, where="post", color=color, alpha=0.7, label=name)
         ax.set_ylabel("Cumulative fraction of members")
     else:
+        # Each series has bins of its own width (series_bins), so its bars are fractions of its
+        # agents per unit of size rather than per bar; for a size, per 100 agents of size, so that
+        # the numbers read as the fraction of agents in a 100-agent range of group sizes.
+        per = 100 if stat_noun == "size" else 1
         for (name, sizes), color in zip(series_list, colors):
             print_stats(name, sizes)
             bins = series_bins(sizes, view_min, view_max, args.bins, args.logx)
             if len(series_list) > 1:
+                density, _ = np.histogram(sizes, bins=bins, weights=sizes, density=True)
                 # A light translucent fill outlined in the series' color: the outlines show each
                 # distribution's shape where the fills overlap and blend (outlines above both fills)
-                ax.hist(sizes, bins=bins, weights=sizes, density=True, histtype="stepfilled", color=color,
-                        alpha=0.3)
-                ax.hist(sizes, bins=bins, weights=sizes, density=True, histtype="step", color=color,
-                        linewidth=1, zorder=2)
+                ax.stairs(density * per, bins, fill=True, color=color, alpha=0.3)
+                ax.stairs(density * per, bins, color=color, linewidth=1, zorder=2)
                 ax.fill([], [], fc=mcolors.to_rgba(color, 0.3), ec=color, lw=1, label=name)
             else:
                 ax.hist(sizes, bins=bins, weights=sizes, color=color, alpha=0.7, label=name)
-        ax.set_ylabel(f"Density ({stat_noun}-weighted)" if len(series_list) > 1 else f"Frequency ({stat_noun}s)")
+        if len(series_list) == 1:
+            ax.set_ylabel(f"Frequency ({stat_noun}s)")
+        elif stat_noun == "size":
+            ax.set_ylabel(f"Fraction of agents\nper {per} agents of size")
+        else:
+            ax.set_ylabel(f"Density ({stat_noun}-weighted)")
     if args.logx:
         ax.set_xscale("log")
     # Anchor the left edge explicitly rather than leaving it to matplotlib's default ~5%

@@ -94,9 +94,8 @@ GROUP_INFO = {
         "xlabel": "School size (number of agents)",
         "title": "School size",
         # school size includes both students and staff (see exaepi_school_sizes' docstring
-        # note above), but students dominate the headcount, so "student-weighted" is the more
-        # intuitive label here even though it's not literally students-only.
-        "weight_noun": "student",
+        # note above), so the panel shows the fraction of agents, as its x axis counts them
+        "weight_noun": "agent",
     },
 }
 
@@ -480,28 +479,37 @@ def plot_comparison(ax, series, xlabel, title, cdf, weight_noun="member",
                     alpha=1.0 if s.get("reference") else 0.7, label=s["label"])
         ax.set_ylabel(f"Cumulative fraction of {weight_noun}s")
     else:
-        # Density-normalized (the models produce very different group counts, so only a density
-        # comparison is fair), with bins shared within each bin_group -- a model series and its
+        # Normalized to fractions (the models produce very different group counts, so only a
+        # comparison of fractions is fair), with bins shared within each bin_group -- a model series and its
         # schools-data outline, say -- but sized separately for each group. A single set of bins
         # across a school panel with colleges on it took its width from the colleges: 369 of them
         # spread over 0-70,000 agents allowed nothing finer than ~5,000-agent bins
         # (MIN_SAMPLES_PER_BIN), which left K-12 and childcare as one or two bars each.
         groups = list(dict.fromkeys(s.get("bin_group") for s in series))
         left_edges = []
+        visible_max = 0.0
         for group in groups:
             members = [s for s in series if s.get("bin_group") == group]
             group_models = [s for s in members if not s.get("reference")] or members
             bins, group_left = histogram_bins(group_models, logx, xlim, max_integer_bins)
             left_edges.append(group_left)
-            # Drawn from np.histogram so that on a log axis the height can be density per decade
-            # rather than per agent: per agent, the wide bins at large sizes come out so low that a
-            # college's is invisible next to a classroom's. Each series is normalized over the
-            # values inside its bins, as density=True would; entries past the last bin are
-            # dropped, which only happens to a reference's tail beyond its models' range.
-            widths = np.diff(np.log10(bins)) if logx else np.diff(bins)
+            # Each bar is the fraction of the series' members (students, workers) in groups of the
+            # bar's sizes, as plot_commute_distance.py draws its fraction of workers: the linear
+            # bins are all one width (bar the catch-all past the view), so the bars are comparable
+            # as they stand. The log axis's bins are one per integer at small sizes and log-spaced
+            # above, so there the fraction is divided by each bin's width in decades instead --
+            # per bin, the wide bins at large sizes would come out too high next to the integer
+            # ones. Each series is normalized over the values inside its bins; entries past the
+            # last bin are dropped, which only happens to a reference's tail beyond its models'
+            # range.
+            widths = np.diff(np.log10(bins)) if logx else np.ones(len(bins) - 1)
             for s in sorted(members, key=lambda s: bool(s.get("reference"))):
                 weights, _ = np.histogram(s["sizes"], bins=bins, weights=s["weights"])
                 density = weights / weights.sum() / widths
+                # the tallest bar in view: the catch-all bin past xlim can hold a large fraction
+                # (every workgroup over 100, say), which would set the y range while out of sight
+                in_view = bins[:-1] < xlim if xlim is not None else np.ones(len(density), dtype=bool)
+                visible_max = max(visible_max, density[in_view].max(initial=0.0))
                 if s.get("reference"):
                     # Outline rather than another filled patch -- a reference curve for what the
                     # real groups look like, not another model, and the translucent fills already
@@ -515,9 +523,11 @@ def plot_comparison(ax, series, xlabel, title, cdf, weight_noun="member",
                     ax.stairs(density, bins, color=s["color"], linewidth=1, zorder=2)
                     ax.fill([], [], fc=mcolors.to_rgba(s["color"], 0.3), ec=s["color"], lw=1, label=s["label"])
         left_edge = min(left_edges)
-        # Two lines either way: on one line the label is taller than the axes once a legend sits
-        # below them, and gets clipped at the top of the figure.
-        ax.set_ylabel(f"Density per decade\n({weight_noun}-weighted)" if logx else f"Density\n({weight_noun}-weighted)")
+        # At most two lines: on one line "per decade of size" makes the label taller than the axes
+        # once a legend sits below them, and it gets clipped at the top of the figure.
+        ax.set_ylabel(f"Fraction of {weight_noun}s\nper decade of size" if logx else f"Fraction of {weight_noun}s")
+        if not logy:
+            ax.set_ylim(0, visible_max * 1.05)
 
     if logx:
         ax.set_xscale("log")
