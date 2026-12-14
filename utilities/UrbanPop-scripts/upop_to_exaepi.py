@@ -351,14 +351,14 @@ def get_args():
         choices=["lodes", "ctpp"],
         help="How workers get their work block groups. 'lodes' (the default) is alloc_workers: "
         "LODES flows, with the fill's distance decay calibrated to LODES' own share of commutes "
-        "over 100 km. 'ctpp' is popgen-port's stage S3 (alloc_workers_ctpp): LODES corrected by "
+        "over 100 km. 'ctpp' is alloc_workers_ctpp, the popgen package's worker stage: LODES corrected by "
         "distance against CTPP, filled by each worker's reported commute time. Needs "
         "--commute_bundle.",
     )
     parser.add_argument(
         "--commute_bundle",
         default="",
-        help="popgen-port population bundle (.upb, format 4) for --worker_placement ctpp, e.g. "
+        help="popgen population bundle (.upb, format 4) for --worker_placement ctpp, e.g. "
         "nm_popgen.upb. It supplies the LODES pairs, block-group coordinates, CBP tables and the "
         "CTPP-calibrated commute tables.",
     )
@@ -1542,10 +1542,10 @@ CTPP_CHECK_FAR_KM = 100.0
 
 @timer
 def alloc_workers_ctpp(workers_df: pl.DataFrame, commute_bundle: str, seed: int) -> pl.DataFrame:
-    """Worker destinations from popgen-port's stage S3, run on the delivered UrbanPop workers.
+    """Worker destinations from the popgen package's worker stage, run on the delivered UrbanPop
+    workers.
 
-    popgen/{workers,commute,cbp,kr64,stages,units,bundle}.py are copied unchanged from popgen-port
-    (23e04c6); see popgen/workers.py for the method. In short: LODES is only the prior, corrected
+    See popgen/workers.py for the method. In short: LODES is only the prior, corrected
     per distance band against CTPP (LODES links jobs to residences from administrative records, so
     its tail beyond 100 km is ~10x CTPP's), plus a short-range background; destinations get CBP
     establishment slots from their commute shed as in alloc_workers, but the demand is soft, and
@@ -1553,7 +1553,7 @@ def alloc_workers_ctpp(workers_df: pl.DataFrame, commute_bundle: str, seed: int)
     minutes and mode, so a worker who reports a 10-minute drive is not sent 100 km. The bundle
     supplies LODES, block-group coordinates, the CBP tables and the calibrated commute tables.
 
-    Workers who work from home keep their home block group, as popgen-port does (ExaEpi keeps
+    Workers who work from home keep their home block group, as in popgen (ExaEpi keeps
     them home during the day regardless). Every random draw is keyed on (seed, stage, ids), not on
     numpy's global stream, so the allocation is reproducible on its own.
     """
