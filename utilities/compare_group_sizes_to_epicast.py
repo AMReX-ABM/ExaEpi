@@ -7,13 +7,11 @@ Epicast side: data/results/emerge-paper/epicast/ca/ca_{workgroup,schoolgroup,sch
 -- plain text, one integer (group size) per line. "workgroup" is a workplace peer group,
 "schoolgroup" is a classroom-level cohort, "school" is a whole school. Epicast's schools run
 from preschool (UrbanPop's own preschoolers) to 12th grade, with no childcare or colleges
-(Epicast 2.0 sec. 2.4.1). Its school-groups appear to count staff as well as students: every
-school member is in exactly one of them (both files total 8.51M on CA, 461k on NM), about 1.3M more
-than UrbanPop's preschool-12 students on CA -- roughly its NAICS 611 workers, whom Epicast makes
-the teachers, one per school-group, pooling the rest into an administrative school-group per
-school. ExaEpi's class sizes count students only (see below), so Epicast's are put on the same
-footing by epicast_class_students: the school-groups of 1-2 members, which appear to be the
-administrative groups, are left out, and the teacher is taken out of every other one.
+(Epicast 2.0 sec. 2.4.1). Its school-groups count staff as well as students: each class has a
+teacher, and a school's surplus staff are pooled into groups of their own. So the class panel
+reads <state>_schoolgroup_sizes-no-teachers.txt, which Epicast's authors made from its school-groups
+without the teachers and without the groups of surplus staff: its classes, counting students only,
+as ExaEpi's class sizes do.
 
 ExaEpi side: computed straight from the UrbanPop .bin ExaEpi reads its agents from (default
 data/UrbanPop/urbanpop_ca.bin), so no ExaEpi run -- and so no cases file -- is needed. The
@@ -73,12 +71,6 @@ COLLEGE_GRADE_MAX = 17
 # school, and preschoolers placed at a childcare center are given it too; Epicast has no
 # equivalent, only preschools for UrbanPop's own preschoolers.
 CHILDCARE_GRADE = 3
-# Preschool's grade code, the first one Epicast's schools take (it has no childcare)
-PRESCHOOL_GRADE = CHILDCARE_GRADE + 1
-# The oldest student Epicast puts in a school: aligning its schools with the population's
-# communities, 99.8% of its New Mexico high schools hold at least their grade 9-12 agents aged 17
-# or under, against 60% once the older ones are counted, so it leaves out students aged 18 and over
-EPICAST_MAX_STUDENT_AGE = 17
 EPICAST_DIR = os.path.join(REPO_ROOT, "data", "results", "emerge-paper", "epicast", "ca")
 
 # Per --group-name: default Epicast sizes file, the ExaEpi field(s) needed, and axis/label text.
@@ -90,7 +82,7 @@ GROUP_INFO = {
         "weight_noun": "worker",
     },
     "class": {
-        "epicast_file": os.path.join(EPICAST_DIR, "ca_schoolgroup_sizes.txt"),
+        "epicast_file": os.path.join(EPICAST_DIR, "ca_schoolgroup_sizes-no-teachers.txt"),
         "xlabel": "Class size (number of students)",
         "title": "School class size",
         "weight_noun": "student",
@@ -110,32 +102,6 @@ def load_epicast_sizes(fname):
     sizes = np.loadtxt(fname, dtype=int)
     print(f"Read {len(sizes):,} sizes from Epicast file {fname}")
     return sizes
-
-
-def epicast_class_students(sizes):
-    """Students per class from Epicast's school-group sizes, which count every member: leave out
-    the 1-2-member groups (the administrative groups of surplus teachers, as far as the sizes can
-    tell) and take the class's one teacher out of the rest, to count what ExaEpi's class sizes and
-    the schools data's student-teacher ratios count."""
-    return sizes[sizes > 2] - 1
-
-
-def epicast_students(urbanpop_file):
-    """How many students Epicast puts in its schools, from the population it shares with ExaEpi:
-    the agents in preschool to grade 12 aged at most EPICAST_MAX_STUDENT_AGE (which also leaves out
-    the educators, who carry the grade they teach)."""
-    cols = read_urbanpop_columns(urbanpop_file, ["grade", "age"])
-    grade, age = cols["grade"], cols["age"]
-    return int(((grade >= PRESCHOOL_GRADE) & (grade <= COLLEGE_GRADE_MAX) & (age <= EPICAST_MAX_STUDENT_AGE)).sum())
-
-
-def epicast_mean_class(group_sizes, n_schools, students):
-    """Epicast's mean class size, students / classes. Its school-groups can't be told apart from
-    its administrative groups of surplus staff, which can be any size, but each school has at most
-    one of those (Epicast 2.0 sec. 2.4.1), so there are at least len(group_sizes) - n_schools
-    classes, and the students are counted from the population (epicast_students): the mean is
-    exact if every school has an administrative group, and an upper bound otherwise."""
-    return students / (len(group_sizes) - n_schools)
 
 
 def group_counts(keys):
@@ -609,12 +575,12 @@ def main():
     )
     parser.add_argument(
         "--epicast_class", default=GROUP_INFO["class"]["epicast_file"],
-        help="Epicast school-class (schoolgroup) sizes file (one size per line)",
+        help="Epicast class sizes file (one size per line): its school-groups without their teachers and "
+        "without the groups of surplus staff",
     )
     parser.add_argument(
         "--epicast_school", default=GROUP_INFO["school"]["epicast_file"],
-        help="Epicast school sizes file (one size per line); the class panel needs it too, for the number "
-        "of schools (see epicast_mean_class)",
+        help="Epicast school sizes file (one size per line)",
     )
     parser.add_argument(
         "--histogram", action="store_true",
@@ -678,11 +644,8 @@ def main():
         info = GROUP_INFO[group_name]
         # Epicast is K-12 only, so it shares the K-12 series' bins (see plot_comparison)
         epicast = load_epicast_sizes(epicast_files[group_name])
-        epicast_mean = None
-        if group_name == "class":
-            epicast_mean = epicast_mean_class(epicast, len(load_epicast_sizes(args.epicast_school)),
-                                              epicast_students(args.urbanpop_file))
-            epicast = epicast_class_students(epicast)
+        # the class file counts students only (see the module docstring), so its sizes are classes as is
+        epicast_mean = epicast.mean() if group_name == "class" else None
         series = [{"sizes": epicast, "label": "Epicast", "color": "blue",
                    "bin_group": "k12", "plain_mean": epicast_mean}]
         if group_name == "workgroup":
